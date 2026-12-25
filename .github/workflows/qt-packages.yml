@@ -28,6 +28,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
+          modules: 'qtshadertools'
           cache: true
           # Avoid restoring the partial SDK that omitted Qt runtime dependencies.
           cache-key-prefix: uiplay-qt-full
