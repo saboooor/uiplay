@@ -40,7 +40,7 @@
   },
   "devDependencies": {
     "@anuragroy/tailwindcss-animate": "^1.0.6",
-    "@luminescent/ui": "^7.2.0",
+    "@luminescent/ui": "^7.2.2",
     "@luminescent/ui-qwik": "^7.0.0-3",
     "@qwik.dev/core": "2.0.0-rc.6",
     "@qwik.dev/router": "2.0.0-rc.6",

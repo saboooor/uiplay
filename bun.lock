@@ -6,7 +6,7 @@
       "name": "uiplay",
       "devDependencies": {
         "@anuragroy/tailwindcss-animate": "^1.0.6",
-        "@luminescent/ui": "^7.2.0",
+        "@luminescent/ui": "^7.2.2",
         "@luminescent/ui-qwik": "^7.0.0-3",
         "@qwik.dev/core": "2.0.0-rc.6",
         "@qwik.dev/router": "2.0.0-rc.6",
@@ -110,7 +110,7 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@luminescent/ui": ["@luminescent/ui@7.2.0", "", {}, "sha512-gyKOY4sA1jFEhlGfnh7j77NGnf/zjLbJ2KZpHcQIxuni32DvWtSvd3xBPsrIsuoqFoobhpU/c7fc4loBRMfNow=="],
+    "@luminescent/ui": ["@luminescent/ui@7.2.2", "", {}, "sha512-QAtQgtz/Of38mBAWt6pr0hK030Y8fjxFCTyktQgA4lmbDawkMFVNUZ/AmI0d2KhNMXUYt2b3XnCkH8cfiTUjfg=="],
 
     "@luminescent/ui-qwik": ["@luminescent/ui-qwik@7.0.0-3", "", { "peerDependencies": { "@luminescent/ui": "6.8.3-1" } }, "sha512-n6wG2bSSfAPiqipSBY5+BXzEzBHekWjHwF9HiabOKbgb/VcJwYeEtK1e5WPVqxw3dtuf48dXCQxWikfAnNdBWQ=="],
 
