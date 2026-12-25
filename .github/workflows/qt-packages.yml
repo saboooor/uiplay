@@ -20,12 +20,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libfuse2 file patchelf
+        run: >-
+          sudo apt-get update && sudo apt-get install -y
+          ninja-build libgl1-mesa-dev libfuse2 file patchelf
+          libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
           cache: true
+          # Avoid restoring the partial SDK that omitted Qt runtime dependencies.
+          cache-key-prefix: uiplay-qt-full
       - name: Build AppImage
         run: bash qt/packaging/build-appimage.sh
       - name: Smoke-test AppImage
