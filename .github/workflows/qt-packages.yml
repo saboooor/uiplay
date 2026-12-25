@@ -26,7 +26,6 @@ jobs:
         with:
           version: '6.8.3'
           cache: true
-          archives: 'qtbase qtdeclarative qtshadertools qtsvg qtwayland'
       - name: Build AppImage
         run: bash qt/packaging/build-appimage.sh
       - name: Smoke-test AppImage

@@ -19,6 +19,8 @@ export const lint: UserConfig['lint'] = {
     serviceworker: true,
   },
   ignorePatterns: [
+    // The Cloudflare Worker has its own dependencies, types and ESLint config.
+    'worker/**',
     '**/*.log',
     '**/.DS_Store',
     '.vscode/settings.json',

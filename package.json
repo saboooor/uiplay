@@ -20,7 +20,7 @@
   "private": false,
   "type": "module",
   "scripts": {
-    "build": "qwik build",
+    "build": "bun run qwik build",
     "build.client": "vp build",
     "build.preview": "vp build --ssr src/entry.preview.tsx",
     "build.server": "qwik check-client src dist && vp build -c adapters/ssg/vite.config.ts",
