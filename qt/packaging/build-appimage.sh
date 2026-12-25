@@ -69,7 +69,7 @@ if [[ ! -x "${tools_dir}/linuxdeploy-plugin-qt" ]]; then
     https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
 fi
 chmod +x "${tools_dir}/linuxdeploy.AppImage" "${tools_dir}/linuxdeploy-plugin-qt"
-cp "${repo_root}/src-tauri/icons/icon.png" "${tools_dir}/ca.saboor.uiplay.png"
+cp "${repo_root}/qt/packaging/ca.saboor.uiplay.png" "${tools_dir}/ca.saboor.uiplay.png"
 
 export QML_SOURCES_PATHS="${repo_root}/qt/qml"
 export OUTPUT="${build_dir}/UiPlay-1.0.0-alpha-x86_64.AppImage"

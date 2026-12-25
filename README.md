@@ -1,32 +1,15 @@
-<img width="128" height="128" alt="image" src="https://raw.githubusercontent.com/saboooor/uiplay/refs/heads/master/src-tauri/icons/icon.png" />
+<img width="128" height="128" alt="image" src="qt/packaging/ca.saboor.uiplay.png" />
 
 # UiPlay
 
-A Tauri and Qwik based UxPlay wrapper that forwards music metadata to Discord Rich Presence and MPRIS.
+UiPlay is a Qt 6 desktop app for AirPlay audio with Discord Rich Presence and MPRIS integration.
 
 <img height="600" alt="image" src="https://raw.githubusercontent.com/saboooor/uiplay/refs/heads/master/screenshots/app.png" />
 <img height="300" alt="image" src="https://raw.githubusercontent.com/saboooor/uiplay/refs/heads/master/screenshots/activity.png" />
 
-## Building
+## Building the desktop app
 
-To build the project, ensure you have the necessary dependencies installed:
-
-- [Bun](https://bun.sh/)
-- [Rust](https://rust-lang.org/)
-- [UxPlay](https://github.com/FDH2/uxplay)
-- `avahi-browse` (usually provided by `avahi-utils`) for UxPlay media controls
-
-Then, run the following commands in the project root:
-
-```bash
-bun install
-bun tauri build
-```
-
-### Native Qt application
-
-An in-progress native Qt 6 / Qt Quick port lives in [`qt/`](qt/). It can be
-built without Bun, Qwik, or Tauri:
+Install Qt 6.5 or newer with Qt Quick and Shader Tools, CMake, and a C++20 compiler. Run these commands from the repository root.
 
 ```bash
 cmake -S qt -B qt/build -DCMAKE_BUILD_TYPE=Release
@@ -34,7 +17,7 @@ cmake --build qt/build
 ./qt/build/uiplay-qt
 ```
 
-See [`qt/README.md`](qt/README.md) for its current feature-parity status.
+See [`qt/README.md`](qt/README.md) for runtime dependencies and Linux packaging instructions.
 
 ## Static Site Generator (Node.js)
 
@@ -43,5 +26,5 @@ Be sure to configure your server to serve very long cache headers for the `build
 Typically you'd set the `Cache-Control` header for those files to `public, max-age=31536000, immutable`.
 
 ```shell
-pnpm build.server
+vp run build
 ```

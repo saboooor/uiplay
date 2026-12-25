@@ -24,7 +24,6 @@
     "build.client": "vp build",
     "build.preview": "vp build --ssr src/entry.preview.tsx",
     "build.server": "qwik check-client src dist && vp build -c adapters/ssg/vite.config.ts",
-    "build.tauri": "vp build -c adapters/ssg/vite.config.ts",
     "build.types": "tsc --incremental --noEmit",
     "deploy": "echo 'Run \"npm run qwik add\" to install a server adapter'",
     "dev": "vp dev --mode ssr",
@@ -35,7 +34,6 @@
     "prepare": "vp config",
     "preview": "qwik build preview && vp preview --open",
     "start": "vp dev --open --mode ssr",
-    "tauri": "NO_STRIP=1 tauri",
     "qwik": "qwik"
   },
   "devDependencies": {
@@ -46,7 +44,6 @@
     "@qwik.dev/router": "2.0.0-rc.6",
     "@tailwindcss/vite": "^4.3.3",
     "@tauri-apps/api": "2.11.1",
-    "@tauri-apps/cli": "2.11.5",
     "@tauri-apps/plugin-fs": "^2.5.2",
     "@types/node": "26.6.2",
     "@xterm/addon-fit": "^0.11.0",

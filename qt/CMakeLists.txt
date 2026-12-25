@@ -55,9 +55,8 @@ install(FILES packaging/ca.saboor.uiplay.xml
     DESTINATION share/metainfo
     RENAME ca.saboor.uiplay.metainfo.xml
 )
-install(FILES ../src-tauri/icons/icon.png
+install(FILES packaging/ca.saboor.uiplay.png
     DESTINATION share/icons/hicolor/512x512/apps
-    RENAME ca.saboor.uiplay.png
 )
 
 set(CPACK_PACKAGE_NAME "uiplay-qt")

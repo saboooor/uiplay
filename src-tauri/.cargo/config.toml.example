@@ -1,2 +1,0 @@
-[env]
-APP_SECRET = { value = "your_secret_here" }

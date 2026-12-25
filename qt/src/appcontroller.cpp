@@ -628,8 +628,8 @@ QString AppController::appSecret() const
     if (!environment.isEmpty())
         return environment;
     const QStringList candidates{
-        QCoreApplication::applicationDirPath() + QStringLiteral("/../../src-tauri/.env"),
-        QDir::currentPath() + QStringLiteral("/src-tauri/.env")};
+        QCoreApplication::applicationDirPath() + QStringLiteral("/../../qt/.env"),
+        QDir::currentPath() + QStringLiteral("/../../qt/.env")};
     for (const QString &path : candidates) {
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly))

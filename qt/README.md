@@ -1,7 +1,6 @@
 # UiPlay Qt
 
-Native Qt 6 / Qt Quick port of UiPlay. The existing Tauri application is kept
-alongside it while feature parity is completed.
+Native Qt 6 / Qt Quick desktop application for UiPlay.
 
 ## Build
 
@@ -23,7 +22,7 @@ installed; elsewhere it follows the active Qt platform style. Settings and the
 receiver terminal are native modal dialogs rather than application pages.
 
 For development builds, album-art CDN uploads read `APP_SECRET` from
-`src-tauri/.env`. Packaged builds should provide the same value through the
+`qt/.env`. Packaged builds should provide the same value through the
 `UIPLAY_APP_SECRET` environment variable. The secret is never written to the
 Qt settings file or application logs.
 

@@ -49,7 +49,6 @@ lerna-debug.log*
 !.yarn/releases
 
 uxplay-assets-*
-src-tauri/.cargo/config.toml
 
 # Local environment, Wrangler state and private keys
 .env.*
