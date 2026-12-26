@@ -44,6 +44,11 @@ expect_property Position 'x 1000000'
 expect_property PlaybackStatus 's "Playing"'
 progress 0:60
 progress 999999999:00
+progress 1:01
+progress 0:003
+echo 'audio progress (min:sec): 0:10; remaining: 0:60; track length 1:00' >&3
+echo 'audio progress (min:sec): 0:11; remaining: 2:00; track length 1:00' >&3
+echo 'audio progress (min:sec): 0:12; remaining: 0:48; track length 1:00x' >&3
 echo 'Playback paused' >&3
 expect_property PlaybackStatus 's "Paused"'
 expect_property Position 'x 1000000'

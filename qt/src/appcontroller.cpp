@@ -281,8 +281,10 @@ void AppController::parseReceiverLine(const QString &line)
     else if ((match = capture("^Genre: (.*)$")).hasMatch()) { m_genre = match.captured(1); metadataChanged = true; }
     else if ((match = capture("audio progress \\(min:sec\\):\\s*(\\d+:\\d+);\\s*remaining:\\s*(\\d+:\\d+);\\s*track length\\s*(\\d+:\\d+)")).hasMatch()) {
         const int position = parseTime(match.captured(1));
+        const int remaining = parseTime(match.captured(2));
         const int length = parseTime(match.captured(3));
-        if (position < 0 || length < 0)
+        if (match.capturedEnd() != line.size() || position < 0 || remaining < 0 || length < 0
+            || (length > 0 && (position > length || remaining > length)))
             return;
 
         // UxPlay can keep reporting the same position while paused.
@@ -513,7 +515,7 @@ void AppController::setProgress(int position, int length)
 int AppController::parseTime(const QString &value)
 {
     const QStringList parts = value.split(QLatin1Char(':'));
-    if (parts.size() != 2)
+    if (parts.size() != 2 || parts[1].size() > 2)
         return -1;
     bool validMinutes, validSeconds;
     const int minutes = parts[0].toInt(&validMinutes);
