@@ -1,5 +1,9 @@
 import { component$ } from '@qwik.dev/core';
-import { QwikRouterProvider, RouterOutlet, ServiceWorkerRegister } from '@qwik.dev/router';
+import {
+  QwikRouterProvider,
+  RouterOutlet,
+  ServiceWorkerRegister,
+} from '@qwik.dev/router';
 import { RouterHead } from './components/Head';
 
 import './global.css';

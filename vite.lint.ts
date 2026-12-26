@@ -230,6 +230,8 @@ export const fmt: UserConfig['fmt'] = {
   trailingComma: 'es5',
   bracketSpacing: true,
   ignorePatterns: [
+    // The Worker has its own Prettier configuration and generated types.
+    'worker/**',
     '**/*.log',
     '**/.DS_Store',
     '*.',
