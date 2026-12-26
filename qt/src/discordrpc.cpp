@@ -11,16 +11,19 @@
 #include <QtEndian>
 
 static constexpr auto discordApplicationId = "1397877327622311997";
+static constexpr qint64 headerSize = 8;
+static constexpr qint64 maxPayload = 1024 * 1024;
 
 DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
     : QObject(parent), m_controller(controller)
 {
     m_reconnect.setInterval(10000);
+    m_socket.setReadBufferSize(headerSize + maxPayload);
+    connect(&m_socket, &QLocalSocket::readyRead, this, &DiscordRpc::readFrames);
     connect(&m_reconnect, &QTimer::timeout, this, &DiscordRpc::connectDiscord);
     connect(&m_socket, &QLocalSocket::connected, this, [this] {
         sendFrame(0, QJsonObject{{QStringLiteral("v"), 1},
                                  {QStringLiteral("client_id"), QString::fromLatin1(discordApplicationId)}});
-        updateActivity();
         m_reconnect.stop();
     });
     connect(&m_socket, &QLocalSocket::disconnected, &m_reconnect, qOverload<>(&QTimer::start));
@@ -45,7 +48,42 @@ void DiscordRpc::connectDiscord()
     if (runtime.isEmpty())
         runtime = QDir::tempPath();
     const QString path = runtime + QStringLiteral("/discord-ipc-%1").arg(m_endpoint);
+    m_ready = false;
     m_socket.connectToServer(path);
+}
+
+void DiscordRpc::readFrames()
+{
+    // Leave incomplete frames in the bounded socket buffer. A single read
+    // can contain multiple replies or only part of an eight-byte IPC header.
+    char header[headerSize];
+    while (m_socket.peek(header, headerSize) == headerSize) {
+        const quint32 opcode = qFromLittleEndian<quint32>(header);
+        const quint32 length = qFromLittleEndian<quint32>(header + 4);
+        if (length > maxPayload || opcode == 2) { // CLOSE or invalid frame
+            m_socket.abort();
+            return;
+        }
+        const qint64 frameSize = headerSize + length;
+        if (m_socket.bytesAvailable() < frameSize)
+            return;
+
+        if (opcode == 3) { // PING: echo the original payload in a PONG.
+            QByteArray pong = m_socket.read(frameSize);
+            qToLittleEndian<quint32>(4, pong.data());
+            m_socket.write(pong);
+        } else if (opcode == 1 && !m_ready) {
+            m_socket.skip(headerSize);
+            const auto event = QJsonDocument::fromJson(m_socket.read(length)).object();
+            if (event.value(QStringLiteral("evt")) == QStringLiteral("READY")) {
+                m_ready = true;
+                updateActivity();
+            }
+        } else {
+            // SET_ACTIVITY acknowledgements need no JSON decoding.
+            m_socket.skip(frameSize);
+        }
+    }
 }
 
 void DiscordRpc::sendFrame(quint32 opcode, const QJsonObject &object)
@@ -54,7 +92,7 @@ void DiscordRpc::sendFrame(quint32 opcode, const QJsonObject &object)
         return;
     const QByteArray payload = QJsonDocument(object).toJson(QJsonDocument::Compact);
     QByteArray frame;
-    frame.resize(8);
+    frame.resize(headerSize);
     qToLittleEndian(opcode, frame.data());
     qToLittleEndian(quint32(payload.size()), frame.data() + 4);
     frame += payload;
@@ -63,7 +101,7 @@ void DiscordRpc::sendFrame(quint32 opcode, const QJsonObject &object)
 
 void DiscordRpc::updateActivity()
 {
-    if (m_socket.state() != QLocalSocket::ConnectedState)
+    if (!m_ready || m_socket.state() != QLocalSocket::ConnectedState)
         return;
     QJsonObject activity{{QStringLiteral("type"), 2},
                          {QStringLiteral("details"), m_controller->title()},
