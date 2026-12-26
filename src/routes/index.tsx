@@ -43,12 +43,26 @@ export default component$(() => {
             UiPlay
           </h1>
           <p class="text-lum-text-secondary motion-safe:slide-in-from-top-16 animate-in fade-in motion-safe:anim-duration-800 mt-2 text-lg">
-            A UxPlay wrapper that forwards music data to mpris and Discord RPC.
+            An AirPlay audio receiver for Linux with MPRIS and Discord Rich
+            Presence.
           </p>
           <p class="motion-safe:slide-in-from-top-16 animate-in fade-in motion-safe:anim-duration-1000 text-gray-500">
-            Go ahead and airplay! Info will be displayed here.
-            <br />
-            You can also open the terminal to see logs and debug info.
+            {UiPlayStore.Desktop ? (
+              <>
+                Select {UiPlayStore.Settings.Name} in AirPlay to start
+                listening.
+              </>
+            ) : (
+              <>
+                Open the UiPlay desktop app to receive audio.{' '}
+                <a
+                  class="underline"
+                  href="https://github.com/saboooor/uiplay#building-the-desktop-app"
+                >
+                  Get UiPlay for Linux
+                </a>
+              </>
+            )}
           </p>
         </div>
       )}
@@ -220,7 +234,7 @@ export const head: DocumentHead = {
   meta: [
     {
       name: 'description',
-      content: 'A UxPlay wrapper.',
+      content: 'AirPlay audio on Linux with MPRIS and Discord Rich Presence.',
     },
   ],
 };
