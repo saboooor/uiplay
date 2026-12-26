@@ -1,15 +1,25 @@
 import { UiPlayStoreType } from '../types';
 
-const MinSecRegex = /(\d+):(\d+)/g;
+const minSecRegex = /(-?\d+):(\d+)/g;
 
 export const regex = /audio progress (.*)/;
 export function execute(match: RegExpMatchArray, UiPlayStore: UiPlayStoreType) {
-  const MinSecMatch = match[0].matchAll(MinSecRegex);
-  const MinSecMatches = Array.from(MinSecMatch);
+  const times = Array.from(match[0].matchAll(minSecRegex), (time) =>
+    time.slice(1).map(Number)
+  );
+  if (
+    times.length !== 3 ||
+    times.some(
+      ([min, sec]) =>
+        min < 0 || sec >= 60 || !Number.isSafeInteger(min * 60 + sec)
+    )
+  ) {
+    return;
+  }
 
-  const progress = MinSecMatches[0].slice(1).map(Number);
-  const remaining = MinSecMatches[1].slice(1).map(Number);
-  const length = MinSecMatches[2].slice(1).map(Number);
+  const [progress, remaining, length] = times;
+  const duration = length[0] * 60 + length[1];
+  if (duration > 0 && progress[0] * 60 + progress[1] > duration) return;
 
   if (!UiPlayStore.NowPlaying) UiPlayStore.NowPlaying = {};
   UiPlayStore.NowPlaying.Progress = {
@@ -24,4 +34,4 @@ export function execute(match: RegExpMatchArray, UiPlayStore: UiPlayStoreType) {
     min: length[0],
     sec: length[1],
   };
-};
+}
