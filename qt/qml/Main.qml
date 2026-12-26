@@ -479,6 +479,11 @@ ApplicationWindow {
         width: Math.min(520, root.width - 48)
         modal: true
         standardButtons: Dialog.Close
+        onAboutToShow: {
+            receiverNameField.text = appController.receiverName
+            providerBox.currentIndex = appController.provider === "shairport" ? 0 : 1
+            settingsError.text = ""
+        }
         background: Rectangle {
             radius: 16
             color: root.palette.window
@@ -490,7 +495,6 @@ ApplicationWindow {
             Label { text: qsTr("AirPlay receiver name") }
             TextField {
                 id: receiverNameField
-                text: appController.receiverName
                 placeholderText: qsTr("Receiver name")
                 Layout.fillWidth: true
             }
@@ -498,19 +502,26 @@ ApplicationWindow {
             ComboBox {
                 id: providerBox
                 model: [qsTr("Shairport Sync (recommended)"), qsTr("UxPlay")]
-                currentIndex: appController.provider === "shairport" ? 0 : 1
+                Layout.fillWidth: true
+            }
+            Label {
+                id: settingsError
+                visible: text !== ""
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
             Button {
                 text: qsTr("Save and restart receiver")
                 icon.name: "document-save"
+                enabled: receiverNameField.text.trim() !== ""
                 Layout.alignment: Qt.AlignRight
                 Layout.topMargin: 12
                 onClicked: {
-                    appController.receiverName = receiverNameField.text
-                    appController.provider = providerBox.currentIndex === 0 ? "shairport" : "uxplay"
-                    appController.restartReceiver()
-                    settingsDialog.close()
+                    settingsError.text = appController.applySettings(
+                        receiverNameField.text, providerBox.currentIndex === 0 ? "shairport" : "uxplay")
+                    if (settingsError.text === "")
+                        settingsDialog.close()
                 }
             }
         }
