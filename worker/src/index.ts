@@ -17,10 +17,18 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
+function errorResponse(status: number, message: string) {
+  return new Response(message, { status, headers: corsHeaders });
+}
+
 /**
  * Generates a unique API key for a device using the server's master secret.
  */
-async function generateDeviceKey(deviceId: string, secret: string) {
+async function generateDeviceKey(deviceId: string, secret: string | undefined) {
+  if (!secret?.trim()) {
+    return null;
+  }
+
   const encoder = new TextEncoder();
   const data = encoder.encode(`${deviceId}:${secret}`);
   const hashBuffer = await crypto.subtle.digest('SHA-256', data);
@@ -42,17 +50,24 @@ export default {
       // Check for a shared application secret to ensure the request is from the official app
       const appSecret = request.headers.get('X-App-Secret');
       if (!env.APP_SECRET || appSecret !== env.APP_SECRET) {
-        return new Response('Forbidden', { status: 403, headers: corsHeaders });
+        return errorResponse(403, 'Forbidden');
       }
 
       const deviceId = url.searchParams.get('device_id');
       if (!deviceId) {
-        return new Response('Missing device_id', { status: 400, headers: corsHeaders });
+        return errorResponse(400, 'Missing device_id');
       }
 
       const key = await generateDeviceKey(deviceId, env.AUTH_TOKEN);
+      if (!key) {
+        return errorResponse(503, 'Service Unavailable');
+      }
       return new Response(key, {
-        headers: { ...corsHeaders, 'Content-Type': 'text/plain' },
+        headers: {
+          ...corsHeaders,
+          'Content-Type': 'text/plain',
+          'Cache-Control': 'no-store',
+        },
       });
     }
 
@@ -61,14 +76,17 @@ export default {
       // 1. Extract metadata from query string
       const deviceId = url.searchParams.get('device_id');
       if (!deviceId) {
-        return new Response('Missing device_id', { status: 400, headers: corsHeaders });
+        return errorResponse(400, 'Missing device_id');
       }
 
       // 2. Validate Device-Specific Token
       const expectedKey = await generateDeviceKey(deviceId, env.AUTH_TOKEN);
+      if (!expectedKey) {
+        return errorResponse(503, 'Service Unavailable');
+      }
       const auth = request.headers.get('Authorization');
       if (auth !== `Bearer ${expectedKey}`) {
-        return new Response('Unauthorized', { status: 401, headers: corsHeaders });
+        return errorResponse(401, 'Unauthorized');
       }
 
       // 3. Process the file (binary body) and store in R2
@@ -86,6 +104,6 @@ export default {
       });
     }
 
-    return new Response('Not Found', { status: 404, headers: corsHeaders });
+    return errorResponse(404, 'Not Found');
   },
 } satisfies ExportedHandler<Env>;
