@@ -44,6 +44,16 @@ target_link_libraries(uiplay-qt PRIVATE
 )
 target_compile_definitions(uiplay-qt PRIVATE UIPLAY_VERSION="${UIPLAY_VERSION}")
 
+if(BUILD_TESTING)
+    enable_testing()
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
+    qt_add_executable(tst_metadatareader tests/tst_metadatareader.cpp src/metadatareader.cpp)
+    target_include_directories(tst_metadatareader PRIVATE src)
+    target_link_libraries(tst_metadatareader PRIVATE Qt6::Test)
+    add_test(NAME metadatareader COMMAND tst_metadatareader)
+    set_tests_properties(metadatareader PROPERTIES TIMEOUT 15)
+endif()
+
 install(TARGETS uiplay-qt
     BUNDLE DESTINATION .
     RUNTIME DESTINATION bin

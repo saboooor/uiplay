@@ -1,7 +1,14 @@
 #include "metadatareader.h"
 
 #include <QFile>
-#include <QRegularExpression>
+#include <QScopeGuard>
+#include <QSocketNotifier>
+#include <QXmlStreamReader>
+
+#include <algorithm>
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
 
 MetadataReader::MetadataReader(QString pipePath, QObject *parent)
     : QThread(parent), m_pipePath(std::move(pipePath))
@@ -16,66 +23,83 @@ MetadataReader::~MetadataReader()
 void MetadataReader::stop()
 {
     requestInterruption();
-    QFile wake(m_pipePath);
-    if (wake.open(QIODevice::WriteOnly | QIODevice::Unbuffered))
-        wake.write("\n");
-    wait(2000);
+    quit();
+    wait();
 }
 
-static QString xmlValue(const QString &text, const QString &tag)
+void MetadataReader::readItem(const QByteArray &bytes)
 {
-    const QRegularExpression expression(QStringLiteral("<%1>([^<]*)</%1>").arg(tag));
-    return expression.match(text).captured(1);
-}
+    QXmlStreamReader xml(bytes);
+    if (!xml.readNextStartElement() || xml.name() != u"item")
+        return;
 
-static QString decodeCode(const QString &hex)
-{
-    const QByteArray bytes = QByteArray::fromHex(hex.toLatin1());
-    return QString::fromLatin1(bytes);
+    QString kind, code;
+    QByteArray data;
+    bool validLength = false;
+    qint64 expected = -1;
+    while (xml.readNextStartElement()) {
+        if (xml.name() == u"type")
+            kind = QString::fromLatin1(QByteArray::fromHex(xml.readElementText().toLatin1()));
+        else if (xml.name() == u"code")
+            code = QString::fromLatin1(QByteArray::fromHex(xml.readElementText().toLatin1()));
+        else if (xml.name() == u"length")
+            expected = xml.readElementText().toLongLong(&validLength);
+        else if (xml.name() == u"data" && xml.attributes().value(u"encoding") == u"base64")
+            data = QByteArray::fromBase64(xml.readElementText().toLatin1());
+        else
+            xml.skipCurrentElement();
+    }
+    if (xml.hasError() || kind.size() != 4 || code.size() != 4 || !validLength || data.size() != expected) {
+        emit error(QStringLiteral("Invalid metadata item"));
+        return;
+    }
+    emit item(kind, code, data);
 }
 
 void MetadataReader::run()
 {
-    QFile pipe(m_pipePath);
-    if (!pipe.open(QIODevice::ReadOnly | QIODevice::Unbuffered)) {
-        emit error(QStringLiteral("Failed to open metadata pipe: %1").arg(pipe.errorString()));
+    // Holding both ends of the FIFO avoids a blocking open at startup and
+    // repeated EOF notifications when Shairport closes its writer.
+    const int pipe = ::open(QFile::encodeName(m_pipePath).constData(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (pipe < 0) {
+        emit error(QStringLiteral("Failed to open metadata pipe: %1").arg(qt_error_string(errno)));
         return;
     }
-
-    while (!isInterruptionRequested()) {
-        const QByteArray headerBytes = pipe.readLine();
-        if (headerBytes.isEmpty()) {
-            msleep(20);
-            continue;
-        }
-        const QString header = QString::fromUtf8(headerBytes);
-        const QString kind = decodeCode(xmlValue(header, QStringLiteral("type")));
-        const QString code = decodeCode(xmlValue(header, QStringLiteral("code")));
-        const qsizetype expected = xmlValue(header, QStringLiteral("length")).toLongLong();
-        if (kind.isEmpty() || code.isEmpty())
-            continue;
-        if (expected == 0) {
-            emit item(kind, code, {});
-            continue;
+    const auto closePipe = qScopeGuard([pipe] { ::close(pipe); });
+    QByteArray pending;
+    QSocketNotifier notifier(pipe, QSocketNotifier::Read);
+    connect(&notifier, &QSocketNotifier::activated, &notifier, [this, pipe, &pending] {
+        char chunk[16384];
+        const ssize_t count = ::read(pipe, chunk, sizeof(chunk));
+        if (count < 0 && (errno == EAGAIN || errno == EINTR))
+            return;
+        if (count <= 0) {
+            emit error(QStringLiteral("Failed to read metadata pipe"));
+            quit();
+            return;
         }
 
-        QByteArray encoded;
-        QByteArray line = pipe.readLine();
-        if (!line.contains("<data encoding=\"base64\">"))
-            continue;
+        // An item can span many reads (especially cover art). Only rescan
+        // the bytes where the closing tag could straddle a read boundary.
+        constexpr auto closingTag = QByteArrayView("</item>");
+        qsizetype from = std::max<qsizetype>(0, pending.size() - closingTag.size() + 1);
+        pending.append(chunk, count);
         while (!isInterruptionRequested()) {
-            line = pipe.readLine();
-            const qsizetype end = line.indexOf("</data></item>");
-            encoded += end >= 0 ? line.first(end) : line;
-            if (end >= 0)
+            const qsizetype end = pending.indexOf(closingTag, from);
+            if (end < 0)
                 break;
+            // A new header supersedes a truncated item left by a previous writer.
+            const qsizetype start = pending.lastIndexOf("<item>", end);
+            if (start >= 0)
+                readItem(pending.sliced(start, end + closingTag.size() - start));
+            pending.remove(0, end + closingTag.size());
+            from = 0;
         }
-        encoded.replace("\n", "");
-        encoded.replace("\r", "");
-        const QByteArray data = QByteArray::fromBase64(encoded);
-        if (data.size() == expected)
-            emit item(kind, code, data);
-        else
-            emit error(QStringLiteral("Invalid metadata item length"));
-    }
+        if (pending.size() > 32 * 1024 * 1024) {
+            pending.clear();
+            emit error(QStringLiteral("Metadata item too large"));
+        }
+    });
+    if (!isInterruptionRequested())
+        exec();
 }
