@@ -518,6 +518,31 @@ ApplicationWindow {
 
     Dialog {
         id: terminalDialog
+        property string displayedLogs: ""
+
+        onVisibleChanged: {
+            if (visible)
+                displayedLogs = appController.logs
+            else
+                logRefresh.stop()
+        }
+
+        // A receiver can produce many lines in one read. Lay out the latest
+        // snapshot at most once per interval while the terminal is visible.
+        Connections {
+            target: appController
+            enabled: terminalDialog.visible
+            function onLogsChanged() {
+                if (!logRefresh.running)
+                    logRefresh.start()
+            }
+        }
+        Timer {
+            id: logRefresh
+            interval: 50
+            onTriggered: terminalDialog.displayedLogs = appController.logs
+        }
+
         title: qsTr("Receiver terminal")
         anchors.centerIn: parent
         width: Math.min(780, root.width - 48)
@@ -532,7 +557,7 @@ ApplicationWindow {
         ScrollView {
             anchors.fill: parent
             TextArea {
-                text: appController.logs
+                text: terminalDialog.displayedLogs
                 font.family: "monospace"
                 readOnly: true
                 selectByMouse: true
