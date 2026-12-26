@@ -2,6 +2,7 @@
 
 #include <QStandardPaths>
 #include <QtConcurrentRun>
+#include <QtEndian>
 
 #include <algorithm>
 #include <cmath>
@@ -72,6 +73,7 @@ void AudioAnalyzer::start()
         arguments.prepend(QStringLiteral("--host"));
         program = QStringLiteral("flatpak-spawn");
     }
+    m_buffer.clear();
     m_capture.start(program, arguments);
 }
 
@@ -79,18 +81,21 @@ void AudioAnalyzer::consumeAudio()
 {
     m_buffer += m_capture.readAllStandardOutput();
     constexpr int analysisBytes = framesPerAnalysis * bytesPerFrame;
-    if (m_buffer.size() < analysisBytes)
+    // Pipe reads can end in the middle of a stereo frame. Keep those bytes
+    // for the next read, even when discarding a backlog.
+    const qsizetype completeBytes = m_buffer.size() - m_buffer.size() % bytesPerFrame;
+    if (completeBytes < analysisBytes)
         return;
 
     // Never visualize stale queued audio, and avoid flooding QML with more
     // updates than it can render smoothly.
     if (m_analysis.isRunning() || (m_lastAnalysis.isValid() && m_lastAnalysis.elapsed() < 33)) {
         if (m_buffer.size() > analysisBytes * 2)
-            m_buffer = m_buffer.last(analysisBytes);
+            m_buffer.remove(0, completeBytes - analysisBytes);
         return;
     }
-    const QByteArray newest = m_buffer.last(analysisBytes);
-    m_buffer.clear();
+    const QByteArray newest = m_buffer.sliced(completeBytes - analysisBytes, analysisBytes);
+    m_buffer.remove(0, completeBytes);
     m_lastAnalysis.restart();
     const QVariantList previous = m_levels;
     const QVariantList previousPeaks = m_bandPeaks;
@@ -103,7 +108,6 @@ QPair<QVariantList, QVariantList> AudioAnalyzer::analyze(const QByteArray &pcm,
                                                          const QVariantList &previous,
                                                          const QVariantList &previousPeaks)
 {
-    const auto *samples = reinterpret_cast<const qint16 *>(pcm.constData());
     QVariantList next;
     next.reserve(bandCount);
     QVariantList peaks;
@@ -114,7 +118,10 @@ QPair<QVariantList, QVariantList> AudioAnalyzer::analyze(const QByteArray &pcm,
     double windowed[framesPerAnalysis];
     double signalEnergy = 0.0;
     for (int frame = 0; frame < framesPerAnalysis; ++frame) {
-        const double mono = (double(samples[frame * 2]) + double(samples[frame * 2 + 1])) / 65536.0;
+        const char *samples = pcm.constData() + frame * bytesPerFrame;
+        const int left = qFromLittleEndian<qint16>(samples);
+        const int right = qFromLittleEndian<qint16>(samples + sizeof(qint16));
+        const double mono = (left + right) / 65536.0;
         signalEnergy += mono * mono;
         const double window = 0.5 - 0.5 * std::cos(2.0 * pi * frame / (framesPerAnalysis - 1));
         windowed[frame] = mono * window;
