@@ -43,27 +43,7 @@ void AudioAnalyzer::start()
         return;
     }
 
-    QProcess sinkQuery;
-    QString sinkProgram = QStringLiteral("pactl");
-    QStringList sinkArguments{QStringLiteral("get-default-sink")};
-    if (qEnvironmentVariableIsSet("FLATPAK_ID")) {
-        sinkArguments.prepend(sinkProgram);
-        sinkArguments.prepend(QStringLiteral("--host"));
-        sinkProgram = QStringLiteral("flatpak-spawn");
-    }
-    sinkQuery.start(sinkProgram, sinkArguments);
-    if (!sinkQuery.waitForFinished(2000) || sinkQuery.exitCode() != 0) {
-        setSilent();
-        return;
-    }
-    const QString monitor = QString::fromUtf8(sinkQuery.readAllStandardOutput()).trimmed()
-                            + QStringLiteral(".monitor");
-    if (monitor == QStringLiteral(".monitor")) {
-        setSilent();
-        return;
-    }
-
-    QStringList arguments{QStringLiteral("--device=%1").arg(monitor), QStringLiteral("--raw"),
+    QStringList arguments{QStringLiteral("--device=@DEFAULT_MONITOR@"), QStringLiteral("--raw"),
                           QStringLiteral("--format=s16le"), QStringLiteral("--rate=44100"),
                           QStringLiteral("--channels=2"), QStringLiteral("--latency-msec=20"),
                           QStringLiteral("--process-time-msec=10")};
