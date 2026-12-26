@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonValue>
 #include <QLocalSocket>
 #include <QObject>
 #include <QTimer>
@@ -15,9 +16,13 @@ public:
 private:
     void connectDiscord();
     void sendFrame(quint32 opcode, const QJsonObject &object);
+    void scheduleActivity();
     void updateActivity();
+    QJsonValue activity() const;
     AppController *m_controller;
     QLocalSocket m_socket;
     QTimer m_reconnect;
+    QTimer m_activityTimer;
+    QJsonValue m_lastActivity;
     int m_endpoint = 0;
 };

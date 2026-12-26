@@ -6,7 +6,6 @@
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QStandardPaths>
 #include <QUuid>
 #include <QtEndian>
 
@@ -15,12 +14,17 @@ static constexpr auto discordApplicationId = "1397877327622311997";
 DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
     : QObject(parent), m_controller(controller)
 {
+    // Receivers deliver title, artist, album and progress as separate events.
+    m_activityTimer.setSingleShot(true);
+    m_activityTimer.setInterval(100);
+    connect(&m_activityTimer, &QTimer::timeout, this, &DiscordRpc::updateActivity);
     m_reconnect.setInterval(10000);
     connect(&m_reconnect, &QTimer::timeout, this, &DiscordRpc::connectDiscord);
     connect(&m_socket, &QLocalSocket::connected, this, [this] {
         sendFrame(0, QJsonObject{{QStringLiteral("v"), 1},
                                  {QStringLiteral("client_id"), QString::fromLatin1(discordApplicationId)}});
-        updateActivity();
+        m_lastActivity = QJsonValue::Null;
+        scheduleActivity();
         m_reconnect.stop();
     });
     connect(&m_socket, &QLocalSocket::disconnected, &m_reconnect, qOverload<>(&QTimer::start));
@@ -30,8 +34,8 @@ DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
         else
             m_reconnect.start();
     });
-    connect(controller, &AppController::nowPlayingChanged, this, &DiscordRpc::updateActivity);
-    connect(controller, &AppController::progressChanged, this, &DiscordRpc::updateActivity);
+    connect(controller, &AppController::nowPlayingChanged, this, &DiscordRpc::scheduleActivity);
+    connect(controller, &AppController::progressChanged, this, &DiscordRpc::scheduleActivity);
     QTimer::singleShot(0, this, &DiscordRpc::connectDiscord);
 }
 
@@ -61,28 +65,55 @@ void DiscordRpc::sendFrame(quint32 opcode, const QJsonObject &object)
     m_socket.write(frame);
 }
 
+void DiscordRpc::scheduleActivity()
+{
+    if (m_socket.state() == QLocalSocket::ConnectedState && !m_activityTimer.isActive())
+        m_activityTimer.start();
+}
+
+QJsonValue DiscordRpc::activity() const
+{
+    const QString title = m_controller->title();
+    if (title.isEmpty())
+        return QJsonValue::Null;
+
+    QJsonObject result{{QStringLiteral("type"), 2}, {QStringLiteral("details"), title}};
+    if (!m_controller->artist().isEmpty())
+        result[QStringLiteral("state")] = m_controller->artist();
+    QJsonObject assets{{QStringLiteral("small_image"), QStringLiteral("icon")},
+                       {QStringLiteral("small_text"), QStringLiteral("UiPlay")}};
+    if (!m_controller->album().isEmpty())
+        assets[QStringLiteral("large_text")] = m_controller->album();
+    if (!m_controller->remoteAlbumArt().isEmpty())
+        assets[QStringLiteral("large_image")] = m_controller->remoteAlbumArt();
+    result[QStringLiteral("assets")] = assets;
+
+    if (m_controller->playing() && m_controller->lengthSeconds() > 0) {
+        qint64 start = QDateTime::currentSecsSinceEpoch() - m_controller->progressSeconds();
+        // The receiver and wall clock can round to opposite sides of a second.
+        const auto previous = m_lastActivity.toObject();
+        const qint64 lastStart = previous.value(QStringLiteral("timestamps")).toObject()
+                                     .value(QStringLiteral("start")).toInteger();
+        if (previous.value(QStringLiteral("details")) == title && qAbs(start - lastStart) <= 1)
+            start = lastStart;
+        result[QStringLiteral("timestamps")] = QJsonObject{
+            {QStringLiteral("start"), start},
+            {QStringLiteral("end"), start + m_controller->lengthSeconds()}};
+    }
+    return result;
+}
+
 void DiscordRpc::updateActivity()
 {
     if (m_socket.state() != QLocalSocket::ConnectedState)
         return;
-    QJsonObject activity{{QStringLiteral("type"), 2},
-                         {QStringLiteral("details"), m_controller->title()},
-                         {QStringLiteral("state"), m_controller->artist()}};
-    QJsonObject assets{{QStringLiteral("small_image"), QStringLiteral("icon")},
-                       {QStringLiteral("small_text"), QStringLiteral("UiPlay")},
-                       {QStringLiteral("large_text"), m_controller->album()}};
-    const QString art = m_controller->remoteAlbumArt();
-    if (!art.isEmpty())
-        assets[QStringLiteral("large_image")] = art;
-    activity[QStringLiteral("assets")] = assets;
-    if (m_controller->lengthSeconds() > 0) {
-        const qint64 now = QDateTime::currentSecsSinceEpoch();
-        const qint64 start = now - m_controller->progressSeconds();
-        activity[QStringLiteral("timestamps")] = QJsonObject{{QStringLiteral("start"), start},
-                                                               {QStringLiteral("end"), start + m_controller->lengthSeconds()}};
-    }
+    const QJsonValue current = activity();
+    if (current == m_lastActivity)
+        return;
+    m_lastActivity = current;
+    const QJsonObject args{{QStringLiteral("pid"), QCoreApplication::applicationPid()},
+                           {QStringLiteral("activity"), current}};
     sendFrame(1, QJsonObject{{QStringLiteral("cmd"), QStringLiteral("SET_ACTIVITY")},
-                              {QStringLiteral("args"), QJsonObject{{QStringLiteral("pid"), QCoreApplication::applicationPid()},
-                                                                    {QStringLiteral("activity"), activity}}},
+                              {QStringLiteral("args"), args},
                               {QStringLiteral("nonce"), QUuid::createUuid().toString(QUuid::WithoutBraces)}});
 }
