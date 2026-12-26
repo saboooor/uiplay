@@ -1,14 +1,12 @@
 import { component$, useContext } from '@qwik.dev/core';
 import { Link } from '@qwik.dev/router';
 import { Window } from '@tauri-apps/api/window';
-import {
-  Airplay,
-  Minus,
-  Settings,
-  Square,
-  Terminal,
-  X,
-} from 'lucide-icons-qwik';
+import Airplay from 'lucide-icons-qwik/icons/Airplay';
+import Minus from 'lucide-icons-qwik/icons/Minus';
+import Settings from 'lucide-icons-qwik/icons/Settings';
+import Square from 'lucide-icons-qwik/icons/Square';
+import Terminal from 'lucide-icons-qwik/icons/Terminal';
+import X from 'lucide-icons-qwik/icons/X';
 import { UiPlayStoreContext } from '~/routes/layout';
 import { Nav } from '@luminescent/ui-qwik';
 
