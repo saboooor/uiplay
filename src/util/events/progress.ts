@@ -24,4 +24,4 @@ export function execute(match: RegExpMatchArray, UiPlayStore: UiPlayStoreType) {
     min: length[0],
     sec: length[1],
   };
-};
+}

@@ -6,15 +6,16 @@ export function execute(match: RegExpMatchArray, UiPlayStore: UiPlayStoreType) {
   const DeviceName = match[1];
   cache.DeviceID = match[2];
 
-  if (UiPlayStore.Devices.some(d => d.DeviceID === cache.DeviceID)) {
+  if (UiPlayStore.Devices.some((d) => d.DeviceID === cache.DeviceID)) {
     // If device already exists, update its name
-    const device = UiPlayStore.Devices.find(d => d.DeviceID === cache.DeviceID);
+    const device = UiPlayStore.Devices.find(
+      (d) => d.DeviceID === cache.DeviceID
+    );
     if (device) {
       device.Socket = UiPlayStore.Socket;
       device.DeviceName = DeviceName;
     }
-  }
-  else {
+  } else {
     // If device does not exist, add it
     UiPlayStore.Devices.push({
       Socket: UiPlayStore.Socket,
@@ -22,4 +23,4 @@ export function execute(match: RegExpMatchArray, UiPlayStore: UiPlayStoreType) {
       DeviceID: cache.DeviceID,
     });
   }
-};
+}
