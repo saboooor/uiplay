@@ -1,8 +1,10 @@
 #pragma once
 
 #include <QObject>
+#include <QVariantMap>
 
 class AppController;
+class MprisPlayerAdaptor;
 
 class MprisService final : public QObject
 {
@@ -12,5 +14,6 @@ public:
     void notifyProperties();
 
 private:
-    AppController *m_controller;
+    MprisPlayerAdaptor *m_player;
+    QVariantMap m_properties;
 };
