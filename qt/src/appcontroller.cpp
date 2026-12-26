@@ -28,6 +28,11 @@
 #include <sys/stat.h>
 #include <utility>
 
+static bool validProvider(const QString &provider)
+{
+    return provider == QStringLiteral("shairport") || provider == QStringLiteral("uxplay");
+}
+
 AppController::AppController(QObject *parent) : QObject(parent)
 {
     m_accentColor = QGuiApplication::palette().highlight().color();
@@ -36,8 +41,12 @@ AppController::AppController(QObject *parent) : QObject(parent)
     QFile settings(configPath(QStringLiteral("settings.json")));
     if (settings.open(QIODevice::ReadOnly)) {
         const QJsonObject object = QJsonDocument::fromJson(settings.readAll()).object();
-        m_receiverName = object.value(QStringLiteral("Name")).toString(m_receiverName);
-        m_provider = object.value(QStringLiteral("Provider")).toString(m_provider);
+        const QString name = object.value(QStringLiteral("Name")).toString().trimmed();
+        const QString provider = object.value(QStringLiteral("Provider")).toString();
+        if (!name.isEmpty())
+            m_receiverName = name;
+        if (validProvider(provider))
+            m_provider = provider;
     }
 
     connect(&m_receiver, &QProcess::readyReadStandardOutput, this, &AppController::readStandardOutput);
@@ -96,13 +105,39 @@ void AppController::setProvider(const QString &value)
 
 void AppController::saveSettings()
 {
-    QFile file(configPath(QStringLiteral("settings.json")));
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        appendLog(QStringLiteral("Failed to save settings: %1").arg(file.errorString()));
-        return;
+    writeSettings(m_receiverName.trimmed(), m_provider);
+}
+
+QString AppController::writeSettings(const QString &name, const QString &provider)
+{
+    QString error;
+    if (name.isEmpty()) {
+        error = tr("Enter an AirPlay receiver name.");
+    } else if (!validProvider(provider)) {
+        error = tr("Select a supported receiver provider.");
+    } else {
+        QSaveFile file(configPath(QStringLiteral("settings.json")));
+        const QByteArray data = QJsonDocument(QJsonObject{{QStringLiteral("Name"), name},
+                                                          {QStringLiteral("Provider"), provider}}).toJson();
+        if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+            error = tr("Failed to save settings: %1").arg(file.errorString());
     }
-    file.write(QJsonDocument(QJsonObject{{QStringLiteral("Name"), m_receiverName},
-                                         {QStringLiteral("Provider"), m_provider}}).toJson());
+    if (!error.isEmpty())
+        appendLog(error);
+    return error;
+}
+
+QString AppController::applySettings(const QString &name, const QString &provider)
+{
+    const QString trimmedName = name.trimmed();
+    const QString error = writeSettings(trimmedName, provider);
+    if (!error.isEmpty())
+        return error;
+    setReceiverName(trimmedName);
+    setProvider(provider);
+    stopReceiver();
+    startReceiver();
+    return {};
 }
 
 QString AppController::configPath(const QString &file) const
@@ -209,9 +244,7 @@ void AppController::stopReceiver()
 
 void AppController::restartReceiver()
 {
-    saveSettings();
-    stopReceiver();
-    startReceiver();
+    applySettings(m_receiverName, m_provider);
 }
 
 bool AppController::prepareMetadataPipe()

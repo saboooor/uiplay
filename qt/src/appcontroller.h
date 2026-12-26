@@ -62,6 +62,7 @@ public:
     void setProvider(const QString &value);
 
     Q_INVOKABLE void saveSettings();
+    Q_INVOKABLE QString applySettings(const QString &name, const QString &provider);
     Q_INVOKABLE void startReceiver();
     Q_INVOKABLE void restartReceiver();
     Q_INVOKABLE void stopReceiver();
@@ -98,6 +99,7 @@ private:
     void resetSession();
     bool executableAvailable(const QString &name) const;
     bool prepareMetadataPipe();
+    QString writeSettings(const QString &name, const QString &provider);
     QString configPath(const QString &file = {}) const;
     static int parseTime(const QString &value);
     static QString formatTime(int seconds);
