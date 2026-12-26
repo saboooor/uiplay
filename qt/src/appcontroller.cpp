@@ -127,7 +127,6 @@ void AppController::startReceiver()
     if (running())
         return;
 
-    resetSession();
     QString selected = m_provider;
     if (selected == QStringLiteral("shairport") && !executableAvailable(QStringLiteral("shairport-sync")))
         selected = executableAvailable(QStringLiteral("uxplay")) ? QStringLiteral("uxplay") : QString();
@@ -154,8 +153,14 @@ void AppController::startReceiver()
 
         const QString pipe = configPath(QStringLiteral("shairport-metadata"));
         m_metadataReader = new MetadataReader(pipe, this);
-        connect(m_metadataReader, &MetadataReader::item, this, &AppController::handleMetadata);
-        connect(m_metadataReader, &MetadataReader::error, this, &AppController::appendLog);
+        // The QThread object lives on the UI thread. Use it as the context so
+        // destroying this reader also drops its queued events on restart.
+        connect(m_metadataReader, &MetadataReader::item, m_metadataReader,
+                [this](const QString &kind, const QString &code, const QByteArray &data) {
+                    handleMetadata(kind, code, data);
+                });
+        connect(m_metadataReader, &MetadataReader::error, m_metadataReader,
+                [this](const QString &message) { appendLog(message); });
         m_metadataReader->start();
         m_receiver.setProgram(QStringLiteral("shairport-sync"));
         m_receiver.setArguments({QStringLiteral("-c"), config, QStringLiteral("-a"), m_receiverName,
@@ -183,22 +188,13 @@ void AppController::startReceiver()
     m_receiver.start();
     if (!m_receiver.waitForStarted(3000)) {
         appendLog(QStringLiteral("Failed to start receiver: %1").arg(m_receiver.errorString()));
-        if (m_metadataReader) {
-            m_metadataReader->stop();
-            m_metadataReader->deleteLater();
-            m_metadataReader = nullptr;
-        }
+        resetSession();
     }
     emit runningChanged();
 }
 
 void AppController::stopReceiver()
 {
-    if (m_metadataReader) {
-        m_metadataReader->stop();
-        delete m_metadataReader;
-        m_metadataReader = nullptr;
-    }
     if (!running())
         return;
     m_receiver.terminate();
@@ -206,7 +202,6 @@ void AppController::stopReceiver()
         m_receiver.kill();
         m_receiver.waitForFinished(1000);
     }
-    emit runningChanged();
 }
 
 void AppController::restartReceiver()
@@ -260,6 +255,8 @@ void AppController::readStandardError()
 
 void AppController::receiverFinished(int exitCode, QProcess::ExitStatus status)
 {
+    appendLog(QString::fromUtf8(m_stdoutBuffer).trimmed());
+    resetSession();
     appendLog(QStringLiteral("Receiver stopped (exit %1%2).").arg(exitCode).arg(
         status == QProcess::CrashExit ? QStringLiteral(", crashed") : QString()));
     emit runningChanged();
@@ -480,6 +477,32 @@ void AppController::loadAlbumArt()
 
 void AppController::resetSession()
 {
+    delete m_metadataReader;
+    m_metadataReader = nullptr;
+    m_stdoutBuffer.clear();
+    for (QNetworkAccessManager *manager : {&m_network, &m_dacpNetwork}) {
+        for (QNetworkReply *reply : manager->findChildren<QNetworkReply *>()) {
+            // An old control failure must not trigger a fallback on a new receiver.
+            disconnect(reply, nullptr, this, nullptr);
+            reply->abort();
+            reply->deleteLater();
+        }
+    }
+    m_authToken.clear();
+    m_lastArtHash.clear();
+    for (QVariant &entry : m_devices) {
+        QVariantMap device = entry.toMap();
+        device[QStringLiteral("connected")] = false;
+        device.remove(QStringLiteral("socket"));
+        entry = device;
+    }
+    if (!m_devices.isEmpty())
+        emit devicesChanged();
+    const QColor highlight = QGuiApplication::palette().highlight().color();
+    if (highlight != m_accentColor) {
+        m_accentColor = highlight;
+        emit accentColorChanged();
+    }
     m_title.clear(); m_artist.clear(); m_album.clear(); m_genre.clear(); m_albumArt.clear();
     m_remoteAlbumArt.clear();
     m_progressSeconds = 0; m_lengthSeconds = 0; m_currentDeviceId.clear(); m_socket.clear();
