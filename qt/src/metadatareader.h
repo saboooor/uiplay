@@ -18,5 +18,6 @@ protected:
     void run() override;
 
 private:
+    void readItem(const QByteArray &bytes);
     QString m_pipePath;
 };
