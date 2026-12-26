@@ -20,6 +20,7 @@
 #include <QPalette>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrlQuery>
@@ -386,12 +387,14 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
                            .arg(formatTime(position / 44100), formatTime((length - position) / 44100), formatTime(length / 44100));
         }
     } else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("PICT")) {
-        QFile art(configPath(QStringLiteral("albumart.png")));
-        if (art.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            art.write(data);
-            art.close();
-            line = QStringLiteral("coverart size %1").arg(data.size());
+        if (data.isEmpty())
+            return;
+        QSaveFile art(configPath(QStringLiteral("albumart.png")));
+        if (!art.open(QIODevice::WriteOnly) || art.write(data) != data.size() || !art.commit()) {
+            appendLog(tr("Failed to save album art: %1").arg(art.errorString()));
+            return;
         }
+        line = QStringLiteral("coverart size %1").arg(data.size());
     }
     if (!line.isEmpty()) {
         appendLog(line);
