@@ -8,6 +8,9 @@
 #include <QTimer>
 #include <QVariantList>
 
+#include <optional>
+
+class QDBusMessage;
 class MetadataReader;
 class MprisService;
 class DiscordRpc;
@@ -90,8 +93,21 @@ private:
     void loadAlbumArt();
     void uploadAlbumArt(const QByteArray &data);
     QString appSecret() const;
-    bool sendDacpControl(const QString &command);
-    void sendDbusControl(const QString &method);
+    struct PlaybackRequest {
+        QString command;
+        QString method;
+        QString device;
+        quint64 session;
+        bool playing;
+        quint64 toggleId = 0;
+    };
+    bool shouldContinue(const PlaybackRequest &request);
+    void finishToggle(const PlaybackRequest &request);
+    void sendDacpControl(const PlaybackRequest &request);
+    void sendDacpRequest(const PlaybackRequest &control, const QString &host, quint16 port,
+                         const QString &remote);
+    void sendDbusControl(const PlaybackRequest &request, bool legacy = false);
+    void handleDbusReply(const PlaybackRequest &request, bool legacy, const QDBusMessage &reply);
     void sanitizeAppImageEnvironment();
     void resetSession();
     bool executableAvailable(const QString &name) const;
@@ -118,6 +134,10 @@ private:
     QString m_clientIp;
     quint16 m_dacpPort = 0;
     QString m_activeRemote;
+    quint64 m_receiverSession = 0;
+    quint64 m_toggleId = 0;
+    QString m_toggleDevice;
+    std::optional<bool> m_requestedPlaying;
     QByteArray m_stdoutBuffer;
     quint64 m_artRevision = 0;
     QString m_remoteAlbumArt;

@@ -6,6 +6,7 @@
 
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QDir>
@@ -180,6 +181,8 @@ void AppController::startReceiver()
     }
 
     appendLog(QStringLiteral("Starting %1 receiver…").arg(selected));
+    ++m_receiverSession;
+    m_requestedPlaying.reset();
     m_receiver.start();
     if (!m_receiver.waitForStarted(3000)) {
         appendLog(QStringLiteral("Failed to start receiver: %1").arg(m_receiver.errorString()));
@@ -507,28 +510,85 @@ QString AppController::lengthText() const { return formatTime(m_lengthSeconds); 
 
 void AppController::playbackControl(const QString &control)
 {
+    if (!running())
+        return;
     const QString method = control == QStringLiteral("previous") ? QStringLiteral("Previous")
                            : control == QStringLiteral("next") ? QStringLiteral("Next")
                                                                : QStringLiteral("PlayPause");
     const QString dacpCommand = control == QStringLiteral("previous") ? QStringLiteral("previtem")
                                 : control == QStringLiteral("next") ? QStringLiteral("nextitem")
                                                                     : QStringLiteral("playpause");
-    if (sendDacpControl(dacpCommand))
-        return;
-    sendDbusControl(method);
+    PlaybackRequest request{dacpCommand, method, m_currentDeviceId, m_receiverSession, m_playing};
+    if (dacpCommand == QStringLiteral("playpause")) {
+        // Both transports use PlayPause. Keep the latest requested state
+        // while a toggle is outstanding so two Pause calls cannot resume audio.
+        const bool pending = m_requestedPlaying.has_value() && m_toggleDevice == m_currentDeviceId;
+        const bool current = pending ? *m_requestedPlaying : m_playing;
+        if ((control == QStringLiteral("play") && current)
+            || (control == QStringLiteral("pause") && !current))
+            return;
+        m_requestedPlaying = !current;
+        if (pending)
+            return;
+        m_toggleDevice = m_currentDeviceId;
+        request.toggleId = ++m_toggleId;
+    }
+    sendDacpControl(request);
 }
 
-void AppController::sendDbusControl(const QString &method)
+bool AppController::shouldContinue(const PlaybackRequest &request)
 {
-    QDBusMessage message = QDBusMessage::createMethodCall(
-        QStringLiteral("org.mpris.MediaPlayer2.ShairportSync"), QStringLiteral("/org/mpris/MediaPlayer2"),
-        QStringLiteral("org.mpris.MediaPlayer2.Player"), method);
-    QDBusMessage reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 2000);
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        message = QDBusMessage::createMethodCall(QStringLiteral("org.gnome.ShairportSync"),
-            QStringLiteral("/org/gnome/ShairportSync"), QStringLiteral("org.gnome.ShairportSync.RemoteControl"), method);
-        reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 2000);
+    if (!running() || request.session != m_receiverSession
+        || (request.toggleId && request.toggleId != m_toggleId))
+        return false;
+    if (request.device != m_currentDeviceId) {
+        if (request.toggleId)
+            m_requestedPlaying.reset();
+        return false;
     }
+    if (request.toggleId && request.playing != m_playing) {
+        // Receiver feedback arrived before the acknowledgement.
+        finishToggle(request);
+        return false;
+    }
+    return true;
+}
+
+void AppController::finishToggle(const PlaybackRequest &request)
+{
+    if (!request.toggleId)
+        return;
+    // Only undo an applied toggle. A failed request leaves the original state intact.
+    const bool undo = request.playing != m_playing && m_requestedPlaying == request.playing;
+    m_requestedPlaying.reset();
+    if (undo)
+        playbackControl(QStringLiteral("playpause"));
+}
+
+void AppController::sendDbusControl(const PlaybackRequest &request, bool legacy)
+{
+    const auto message = legacy
+        ? QDBusMessage::createMethodCall(QStringLiteral("org.gnome.ShairportSync"),
+            QStringLiteral("/org/gnome/ShairportSync"), QStringLiteral("org.gnome.ShairportSync.RemoteControl"),
+            request.method)
+        : QDBusMessage::createMethodCall(QStringLiteral("org.mpris.MediaPlayer2.ShairportSync"),
+            QStringLiteral("/org/mpris/MediaPlayer2"), QStringLiteral("org.mpris.MediaPlayer2.Player"),
+            request.method);
+    auto *call = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message, 2000), this);
+    connect(call, &QDBusPendingCallWatcher::finished, this, [this, request, legacy, call] {
+        call->deleteLater();
+        if (shouldContinue(request))
+            handleDbusReply(request, legacy, call->reply());
+    });
+}
+
+void AppController::handleDbusReply(const PlaybackRequest &request, bool legacy, const QDBusMessage &reply)
+{
+    if (!legacy && reply.type() == QDBusMessage::ErrorMessage) {
+        sendDbusControl(request, true);
+        return;
+    }
+    const auto &method = request.method;
     if (reply.type() == QDBusMessage::ErrorMessage)
         appendLog(QStringLiteral("Playback control failed: %1").arg(reply.errorMessage()));
     else if (method == QStringLiteral("PlayPause")) {
@@ -536,90 +596,116 @@ void AppController::sendDbusControl(const QString &method)
         m_progressStatusTimer.start();
         emit nowPlayingChanged();
     }
+    finishToggle(request);
 }
 
-bool AppController::sendDacpControl(const QString &command)
+void AppController::sendDacpControl(const PlaybackRequest &request)
 {
-    QString host = m_clientIp;
-    quint16 port = m_dacpPort;
+    if (!m_clientIp.isEmpty() && m_dacpPort && !m_activeRemote.isEmpty()) {
+        sendDacpRequest(request, m_clientIp, m_dacpPort, m_activeRemote);
+        return;
+    }
+
+    QFile credentials(configPath(QStringLiteral("uxplay.dacp")));
+    if (!credentials.open(QIODevice::ReadOnly)) {
+        sendDbusControl(request);
+        return;
+    }
     QString remote = m_activeRemote;
-
-    if (host.isEmpty() || port == 0 || remote.isEmpty()) {
-        QFile credentials(configPath(QStringLiteral("uxplay.dacp")));
-        if (!credentials.open(QIODevice::ReadOnly))
-            return false;
-        QString dacpId;
-        const QStringList lines = QString::fromUtf8(credentials.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-        for (const QString &raw : lines) {
-            const QString line = raw.trimmed();
-            const qsizetype separator = std::max(line.indexOf(QLatin1Char(':')), line.indexOf(QLatin1Char('=')));
-            if (separator > 0) {
-                const QString key = line.first(separator).trimmed().toLower();
-                const QString value = line.sliced(separator + 1).trimmed();
-                if (key == QStringLiteral("dacp-id")) dacpId = value;
-                else if (key == QStringLiteral("active-remote")) remote = value;
-            }
-        }
-        if (dacpId.isEmpty() && lines.size() >= 2) {
-            dacpId = lines[0].trimmed();
-            remote = lines[1].trimmed();
-        }
-        if (dacpId.isEmpty() || remote.isEmpty())
-            return false;
-
-        QProcess resolver;
-        QString resolverProgram = QStringLiteral("avahi-browse");
-        QStringList resolverArguments{QStringLiteral("--resolve"), QStringLiteral("--cache"),
-            QStringLiteral("--parsable"), QStringLiteral("--no-db-lookup"), QStringLiteral("_dacp._tcp")};
-        if (qEnvironmentVariableIsSet("FLATPAK_ID")) {
-            resolverArguments.prepend(resolverProgram);
-            resolverArguments.prepend(QStringLiteral("--host"));
-            resolverProgram = QStringLiteral("flatpak-spawn");
-        }
-        resolver.start(resolverProgram, resolverArguments);
-        if (!resolver.waitForFinished(3000)) {
-            resolver.kill();
-            return false;
-        }
-        const QString service = QStringLiteral("iTunes_Ctrl_%1").arg(dacpId);
-        const QStringList output = QString::fromUtf8(resolver.readAllStandardOutput()).split(QLatin1Char('\n'));
-        for (const QString &line : output) {
-            const QStringList fields = line.split(QLatin1Char(';'));
-            if (fields.size() > 8 && fields[0] == QStringLiteral("=") && fields[3] == service) {
-                host = fields[7];
-                port = fields[8].toUShort();
-                break;
-            }
+    QString dacpId;
+    const QStringList lines = QString::fromUtf8(credentials.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (const QString &raw : lines) {
+        const QString line = raw.trimmed();
+        const qsizetype separator = std::max(line.indexOf(QLatin1Char(':')), line.indexOf(QLatin1Char('=')));
+        if (separator > 0) {
+            const QString key = line.first(separator).trimmed().toLower();
+            const QString value = line.sliced(separator + 1).trimmed();
+            if (key == QStringLiteral("dacp-id")) dacpId = value;
+            else if (key == QStringLiteral("active-remote")) remote = value;
         }
     }
-    if (host.isEmpty() || port == 0 || remote.isEmpty())
-        return false;
+    if (dacpId.isEmpty() && lines.size() >= 2) {
+        dacpId = lines[0].trimmed();
+        remote = lines[1].trimmed();
+    }
+    if (dacpId.isEmpty() || remote.isEmpty()) {
+        sendDbusControl(request);
+        return;
+    }
 
+    QString program = QStringLiteral("avahi-browse");
+    QStringList arguments{QStringLiteral("--resolve"), QStringLiteral("--cache"),
+        QStringLiteral("--parsable"), QStringLiteral("--no-db-lookup"), QStringLiteral("_dacp._tcp")};
+    if (qEnvironmentVariableIsSet("FLATPAK_ID")) {
+        arguments.prepend(program);
+        arguments.prepend(QStringLiteral("--host"));
+        program = QStringLiteral("flatpak-spawn");
+    }
+
+    auto *resolver = new QProcess(this);
+    connect(resolver, &QProcess::errorOccurred, this, [this, resolver, request](QProcess::ProcessError error) {
+        // Other failures (including a timeout) also emit finished.
+        if (error == QProcess::FailedToStart) {
+            resolver->deleteLater();
+            if (shouldContinue(request))
+                sendDbusControl(request);
+        }
+    });
+    connect(resolver, &QProcess::finished, this,
+            [this, resolver, request, dacpId, remote](int code, QProcess::ExitStatus status) {
+        resolver->deleteLater();
+        if (!shouldContinue(request))
+            return;
+        if (status == QProcess::NormalExit && code == 0) {
+            const QString service = QStringLiteral("iTunes_Ctrl_%1").arg(dacpId);
+            const auto lines = QString::fromUtf8(resolver->readAllStandardOutput()).split(QLatin1Char('\n'));
+            for (const QString &line : lines) {
+                const auto fields = line.split(QLatin1Char(';'));
+                if (fields.size() <= 8 || fields[0] != QStringLiteral("=") || fields[3] != service)
+                    continue;
+                const quint16 port = fields[8].toUShort();
+                if (!fields[7].isEmpty() && port) {
+                    sendDacpRequest(request, fields[7], port, remote);
+                    return;
+                }
+            }
+        }
+        sendDbusControl(request);
+    });
+    connect(&m_receiver, &QProcess::finished, resolver, &QProcess::kill);
+    QTimer::singleShot(3000, resolver, &QProcess::kill);
+    resolver->start(program, arguments);
+}
+
+void AppController::sendDacpRequest(const PlaybackRequest &control, const QString &host, quint16 port,
+                                    const QString &remote)
+{
     QUrl url;
     url.setScheme(QStringLiteral("http"));
     url.setHost(host);
     url.setPort(port);
-    url.setPath(QStringLiteral("/ctrl-int/1/") + command);
+    url.setPath(QStringLiteral("/ctrl-int/1/") + control.command);
     QNetworkRequest request(url);
     request.setTransferTimeout(5000);
     request.setRawHeader("Active-Remote", remote.toUtf8());
     request.setRawHeader("Connection", "close");
     QNetworkReply *reply = m_dacpNetwork.get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, command] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, control] {
+        reply->deleteLater();
+        if (!shouldContinue(control))
+            return;
+        const auto &command = control.command;
         if (reply->error() != QNetworkReply::NoError) {
             appendLog(QStringLiteral("DACP playback control failed: %1").arg(reply->errorString()));
-            const QString method = command == QStringLiteral("previtem") ? QStringLiteral("Previous")
-                                   : command == QStringLiteral("nextitem") ? QStringLiteral("Next")
-                                                                            : QStringLiteral("PlayPause");
-            sendDbusControl(method);
+            sendDbusControl(control);
+            return;
         } else if (command == QStringLiteral("playpause")) {
             m_playing = !m_playing;
             m_progressStatusTimer.start();
             emit nowPlayingChanged();
         }
-        reply->deleteLater();
+        finishToggle(control);
     });
-    return true;
 }
 
 QString AppController::appSecret() const
