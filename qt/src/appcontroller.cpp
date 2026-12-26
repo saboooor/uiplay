@@ -139,6 +139,8 @@ void AppController::startReceiver()
     if (selected != m_provider)
         appendLog(QStringLiteral("Selected provider is unavailable; using %1.").arg(selected));
 
+    // A previous process may have exited before removing its DACP credentials.
+    QFile::remove(configPath(QStringLiteral("uxplay.dacp")));
     if (selected == QStringLiteral("shairport")) {
         if (!prepareMetadataPipe())
             return;
@@ -167,7 +169,6 @@ void AppController::startReceiver()
                                  QStringLiteral("-M"), QStringLiteral("--metadata-pipename=%1").arg(pipe),
                                  QStringLiteral("-g")});
     } else {
-        QFile::remove(configPath(QStringLiteral("uxplay.dacp")));
         m_receiver.setProgram(QStringLiteral("stdbuf"));
         m_receiver.setArguments({QStringLiteral("-oL"), QStringLiteral("uxplay"), QStringLiteral("-n"),
                                  m_receiverName, QStringLiteral("-ca"), configPath(QStringLiteral("albumart.png")),
@@ -477,8 +478,16 @@ void AppController::loadAlbumArt()
 
 void AppController::resetSession()
 {
-    delete m_metadataReader;
-    m_metadataReader = nullptr;
+    if (m_metadataReader) {
+        // Keep a reader on the FIFO during shutdown. A final wake-up write
+        // can otherwise race the worker's exit and raise SIGPIPE.
+        QFile guard(configPath(QStringLiteral("shairport-metadata")));
+        if (!guard.open(QIODevice::ReadWrite | QIODevice::ExistingOnly))
+            appendLog(tr("Failed to open metadata pipe for shutdown: %1").arg(guard.errorString()));
+        delete m_metadataReader;
+        m_metadataReader = nullptr;
+    }
+    QFile::remove(configPath(QStringLiteral("uxplay.dacp")));
     m_stdoutBuffer.clear();
     for (QNetworkAccessManager *manager : {&m_network, &m_dacpNetwork}) {
         for (QNetworkReply *reply : manager->findChildren<QNetworkReply *>()) {
@@ -530,6 +539,8 @@ QString AppController::lengthText() const { return formatTime(m_lengthSeconds); 
 
 void AppController::playbackControl(const QString &control)
 {
+    if (!running())
+        return;
     const QString method = control == QStringLiteral("previous") ? QStringLiteral("Previous")
                            : control == QStringLiteral("next") ? QStringLiteral("Next")
                                                                : QStringLiteral("PlayPause");
