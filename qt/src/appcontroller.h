@@ -1,6 +1,5 @@
 #pragma once
 
-#include <QElapsedTimer>
 #include <QColor>
 #include <QNetworkAccessManager>
 #include <QObject>
@@ -97,6 +96,8 @@ private:
     bool executableAvailable(const QString &name) const;
     bool prepareMetadataPipe();
     QString configPath(const QString &file = {}) const;
+    void setPlaying(bool playing);
+    void setProgress(int position, int length);
     static int parseTime(const QString &value);
     static QString formatTime(int seconds);
 
@@ -127,7 +128,6 @@ private:
     QString m_authToken;
     QNetworkAccessManager m_network;
     QNetworkAccessManager m_dacpNetwork;
-    QElapsedTimer m_lastProgressPacket;
     QTimer m_progressStatusTimer;
     MprisService *m_mpris = nullptr;
     DiscordRpc *m_discord = nullptr;

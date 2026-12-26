@@ -24,6 +24,7 @@
 #include <QTimer>
 #include <QUrlQuery>
 
+#include <limits>
 #include <sys/stat.h>
 
 AppController::AppController(QObject *parent) : QObject(parent)
@@ -43,16 +44,7 @@ AppController::AppController(QObject *parent) : QObject(parent)
     connect(&m_receiver, &QProcess::finished, this, &AppController::receiverFinished);
     m_progressStatusTimer.setInterval(5000);
     m_progressStatusTimer.setSingleShot(true);
-    connect(&m_progressStatusTimer, &QTimer::timeout, this, [this] {
-        const bool packetsContinuing = m_lastProgressPacket.isValid()
-                                       && m_lastProgressPacket.elapsed() < 2500;
-        if (!m_title.isEmpty() && m_playing != packetsContinuing) {
-            m_playing = packetsContinuing;
-            emit nowPlayingChanged();
-        }
-        if (!m_title.isEmpty())
-            m_progressStatusTimer.start();
-    });
+    connect(&m_progressStatusTimer, &QTimer::timeout, this, [this] { setPlaying(false); });
     m_mpris = new MprisService(this, this);
     m_discord = new DiscordRpc(this, this);
     m_audioAnalyzer = new AudioAnalyzer(this);
@@ -288,24 +280,23 @@ void AppController::parseReceiverLine(const QString &line)
     else if ((match = capture("^Album: (.*)$")).hasMatch()) { m_album = match.captured(1); metadataChanged = true; }
     else if ((match = capture("^Genre: (.*)$")).hasMatch()) { m_genre = match.captured(1); metadataChanged = true; }
     else if ((match = capture("audio progress \\(min:sec\\):\\s*(\\d+:\\d+);\\s*remaining:\\s*(\\d+:\\d+);\\s*track length\\s*(\\d+:\\d+)")).hasMatch()) {
-        const int newProgress = parseTime(match.captured(1));
-        if (newProgress != m_progressSeconds)
-            m_lastProgressPacket.restart();
-        m_progressSeconds = newProgress;
-        m_lengthSeconds = parseTime(match.captured(3));
-        emit progressChanged();
-        if (!m_progressStatusTimer.isActive())
+        const int position = parseTime(match.captured(1));
+        const int length = parseTime(match.captured(3));
+        if (position < 0 || length < 0)
+            return;
+
+        // UxPlay can keep reporting the same position while paused.
+        const bool moved = position != m_progressSeconds;
+        const bool first = !m_lengthSeconds && length > 0;
+        setProgress(position, length);
+        if (moved || (first && m_playing)) {
+            setPlaying(true);
             m_progressStatusTimer.start();
+        }
     } else if (line == QStringLiteral("Playback started") || line == QStringLiteral("Playback resumed")) {
-        if (!m_playing) {
-            m_playing = true;
-            emit nowPlayingChanged();
-        }
+        setPlaying(true);
     } else if (line == QStringLiteral("Playback paused") || line == QStringLiteral("Playback ended")) {
-        if (m_playing) {
-            m_playing = false;
-            emit nowPlayingChanged();
-        }
+        setPlaying(false);
     } else if ((match = capture("connection request from (.*) with deviceID = (.*)")).hasMatch()) {
         m_currentDeviceId = match.captured(2);
         updateDevice(m_currentDeviceId, match.captured(1));
@@ -377,13 +368,24 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
     else if (code == QStringLiteral("asfm")) line = QStringLiteral("start audio connection, format %1").arg(value);
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("prgr")) {
         const QStringList frames = value.split(QLatin1Char('/'));
-        if (frames.size() == 3) {
-            const quint32 start = frames[0].toUInt(), current = frames[1].toUInt(), end = frames[2].toUInt();
-            const quint32 position = current - start, length = end - start;
-            if (position <= length)
-                line = QStringLiteral("audio progress (min:sec): %1; remaining: %2; track length %3")
-                           .arg(formatTime(position / 44100), formatTime((length - position) / 44100), formatTime(length / 44100));
-        }
+        if (frames.size() != 3)
+            return;
+        bool validStart, validCurrent, validEnd;
+        const quint32 start = frames[0].toUInt(&validStart);
+        const quint32 current = frames[1].toUInt(&validCurrent);
+        const quint32 end = frames[2].toUInt(&validEnd);
+        // RTP timestamps wrap, so subtract in unsigned 32-bit arithmetic.
+        const quint32 position = current - start, length = end - start;
+        if (!validStart || !validCurrent || !validEnd || position > length)
+            return;
+
+        // Shairport reports playback state separately. Its progress updates
+        // can be sparse, including while playback continues normally.
+        appendLog(QStringLiteral("audio progress (min:sec): %1; remaining: %2; track length %3")
+                      .arg(formatTime(position / 44100), formatTime((length - position) / 44100),
+                           formatTime(length / 44100)));
+        setProgress(position / 44100, length / 44100);
+        return;
     } else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("PICT")) {
         QFile art(configPath(QStringLiteral("albumart.png")));
         if (art.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -485,16 +487,41 @@ void AppController::resetSession()
     m_progressSeconds = 0; m_lengthSeconds = 0; m_currentDeviceId.clear(); m_socket.clear();
     m_clientIp.clear(); m_dacpPort = 0; m_activeRemote.clear();
     m_playing = true;
-    m_lastProgressPacket.invalidate();
     m_progressStatusTimer.stop();
     emit nowPlayingChanged();
+    emit progressChanged();
+}
+
+void AppController::setPlaying(bool playing)
+{
+    m_progressStatusTimer.stop();
+    if (m_playing == playing)
+        return;
+    m_playing = playing;
+    emit nowPlayingChanged();
+}
+
+void AppController::setProgress(int position, int length)
+{
+    if (m_progressSeconds == position && m_lengthSeconds == length)
+        return;
+    m_progressSeconds = position;
+    m_lengthSeconds = length;
     emit progressChanged();
 }
 
 int AppController::parseTime(const QString &value)
 {
     const QStringList parts = value.split(QLatin1Char(':'));
-    return parts.size() == 2 ? parts[0].toInt() * 60 + parts[1].toInt() : 0;
+    if (parts.size() != 2)
+        return -1;
+    bool validMinutes, validSeconds;
+    const int minutes = parts[0].toInt(&validMinutes);
+    const int seconds = parts[1].toInt(&validSeconds);
+    if (!validMinutes || !validSeconds || minutes < 0 || seconds < 0 || seconds >= 60
+        || minutes > (std::numeric_limits<int>::max() - seconds) / 60)
+        return -1;
+    return minutes * 60 + seconds;
 }
 
 QString AppController::formatTime(int seconds)
@@ -532,9 +559,7 @@ void AppController::sendDbusControl(const QString &method)
     if (reply.type() == QDBusMessage::ErrorMessage)
         appendLog(QStringLiteral("Playback control failed: %1").arg(reply.errorMessage()));
     else if (method == QStringLiteral("PlayPause")) {
-        m_playing = !m_playing;
-        m_progressStatusTimer.start();
-        emit nowPlayingChanged();
+        setPlaying(!m_playing);
     }
 }
 
@@ -613,9 +638,7 @@ bool AppController::sendDacpControl(const QString &command)
                                                                             : QStringLiteral("PlayPause");
             sendDbusControl(method);
         } else if (command == QStringLiteral("playpause")) {
-            m_playing = !m_playing;
-            m_progressStatusTimer.start();
-            emit nowPlayingChanged();
+            setPlaying(!m_playing);
         }
         reply->deleteLater();
     });
