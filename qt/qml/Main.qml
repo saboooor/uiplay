@@ -17,6 +17,7 @@ ApplicationWindow {
         appController.visualizerLevels[1] || 0,
         appController.visualizerLevels[2] || 0)
     property bool devicePanelOpen: false
+    onDevicePanelOpenChanged: Qt.callLater(mainPage.revealPanel)
     palette.highlight: appController.accentColor
 
     component PlaybackVisualizer: Item {
@@ -138,22 +139,36 @@ ApplicationWindow {
         }
     }
 
-    Page {
+    Flickable {
         id: mainPage
+        objectName: "playerViewport"
         anchors.fill: parent
-        padding: 32
-        background: null
+        anchors.margins: 32
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        contentWidth: width
+        contentHeight: Math.max(height, contentSurface.y + contentSurface.height + panelHeight + 20)
+        readonly property real panelHeight: root.devicePanelOpen ? deviceSurface.height + 12 : 0
+        onContentHeightChanged: if (root.devicePanelOpen && !moving) Qt.callLater(revealPanel)
+        ScrollBar.vertical: ScrollBar {}
+
+        function revealPanel() {
+            // Show the full panel if it fits, or its heading and first devices.
+            contentY = root.devicePanelOpen
+                ? Math.min(contentHeight - height, contentSurface.y + deviceSurface.y - 20)
+                : 0
+        }
 
         Rectangle {
             id: contentSurface
+            readonly property real topSpace: playbackVisualizer.visible ? playbackVisualizer.height + 32 : 20
+            readonly property real availableHeight: mainPage.height - topSpace - 20
+            readonly property real landscapeHeight: Math.min(availableHeight, 430)
             anchors.horizontalCenter: parent.horizontalCenter
-            y: Math.max(playbackVisualizer.visible ? playbackVisualizer.height + 32 : 20,
-                        (parent.height - height
-                             - (root.devicePanelOpen ? deviceSurface.height + 12 : 0)) / 2)
+            y: Math.max(topSpace, (mainPage.height - height - mainPage.panelHeight) / 2)
             width: Math.min(parent.width - 40, 850)
-            height: root.portraitLayout
-                    ? Math.max(310, contentLayout.implicitHeight + 48)
-                    : Math.min(parent.height - 40, 430)
+            height: Math.max(contentLayout.implicitHeight + 48,
+                             root.portraitLayout ? 310 : landscapeHeight)
             radius: 22
             color: Qt.rgba(root.palette.window.r, root.palette.window.g, root.palette.window.b, 0.38)
             border.color: Qt.rgba(root.palette.mid.r, root.palette.mid.g, root.palette.mid.b, 0.28)
@@ -203,6 +218,7 @@ ApplicationWindow {
             }
 
             GridLayout {
+                id: trackLayout
                 visible: appController.title !== ""
                 columns: root.portraitLayout ? 1 : 2
                 columnSpacing: 32
@@ -210,9 +226,10 @@ ApplicationWindow {
                 Layout.fillWidth: true
 
                 Item {
-                    readonly property real artExtent: Math.max(1, root.portraitLayout
-                                                               ? contentSurface.width - 48
-                                                               : contentSurface.height - 48)
+                    readonly property real artExtent: root.portraitLayout
+                        ? Math.min(contentLayout.width, Math.max(160, contentSurface.availableHeight
+                                   - trackDetails.implicitHeight - trackLayout.rowSpacing - 48))
+                        : Math.min(contentLayout.width / 2, contentSurface.landscapeHeight - 48)
                     Image {
                         id: coverSource
                         anchors.fill: parent
@@ -239,6 +256,7 @@ ApplicationWindow {
                     Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
                 }
                 ColumnLayout {
+                    id: trackDetails
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
                     Label { text: appController.title; font.bold: true; font.pixelSize: 28; wrapMode: Text.Wrap; Layout.fillWidth: true }
@@ -314,6 +332,7 @@ ApplicationWindow {
 
             Rectangle {
                 id: deviceSurface
+                objectName: "devicePanel"
                 parent: contentSurface
                 x: 0
                 y: contentSurface.height + 12
