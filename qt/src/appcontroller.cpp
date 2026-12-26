@@ -8,6 +8,7 @@
 #include <QDBusMessage>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QHash>
 #include <QDir>
 #include <QFile>
 #include <QCryptographicHash>
@@ -279,14 +280,27 @@ void AppController::appendLog(const QString &line)
 void AppController::parseReceiverLine(const QString &line)
 {
     auto capture = [&line](const char *pattern) {
-        return QRegularExpression(QString::fromLatin1(pattern)).match(line);
+        // Only the fixed expressions below are cached, never receiver input.
+        static thread_local QHash<QString, QRegularExpression> expressions;
+        const QString key = QString::fromLatin1(pattern);
+        auto it = expressions.constFind(key);
+        if (it == expressions.cend())
+            it = expressions.insert(key, QRegularExpression(key));
+        return it->match(line);
     };
+    auto readField = [&line](const QString &prefix, QString &field) {
+        if (!line.startsWith(prefix))
+            return false;
+        field = line.sliced(prefix.size());
+        return true;
+    };
+
     QRegularExpressionMatch match;
-    bool metadataChanged = false;
-    if ((match = capture("^Title: (.*)$")).hasMatch()) { m_title = match.captured(1); metadataChanged = true; }
-    else if ((match = capture("^Artist: (.*)$")).hasMatch()) { m_artist = match.captured(1); metadataChanged = true; }
-    else if ((match = capture("^Album: (.*)$")).hasMatch()) { m_album = match.captured(1); metadataChanged = true; }
-    else if ((match = capture("^Genre: (.*)$")).hasMatch()) { m_genre = match.captured(1); metadataChanged = true; }
+    if (readField(QStringLiteral("Title: "), m_title)
+        || readField(QStringLiteral("Artist: "), m_artist)
+        || readField(QStringLiteral("Album: "), m_album)
+        || readField(QStringLiteral("Genre: "), m_genre))
+        emit nowPlayingChanged();
     else if ((match = capture("audio progress \\(min:sec\\):\\s*(\\d+:\\d+);\\s*remaining:\\s*(\\d+:\\d+);\\s*track length\\s*(\\d+:\\d+)")).hasMatch()) {
         const int newProgress = parseTime(match.captured(1));
         if (newProgress != m_progressSeconds)
@@ -342,8 +356,6 @@ void AppController::parseReceiverLine(const QString &line)
     } else if (line.contains(QStringLiteral("coverart size"))) {
         loadAlbumArt();
     }
-    if (metadataChanged)
-        emit nowPlayingChanged();
 }
 
 void AppController::handleMetadata(const QString &kind, const QString &code, const QByteArray &data)
