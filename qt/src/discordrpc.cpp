@@ -24,7 +24,8 @@ DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
     connect(&m_socket, &QLocalSocket::connected, this, [this] {
         sendFrame(0, QJsonObject{{QStringLiteral("v"), 1},
                                  {QStringLiteral("client_id"), QString::fromLatin1(discordApplicationId)}});
-        m_reconnect.stop();
+        // A connected peer may never finish the READY frame.
+        m_reconnect.start();
     });
     connect(&m_socket, &QLocalSocket::disconnected, &m_reconnect, qOverload<>(&QTimer::start));
     connect(&m_socket, &QLocalSocket::errorOccurred, this, [this] {
@@ -40,6 +41,8 @@ DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
 
 void DiscordRpc::connectDiscord()
 {
+    if (!m_ready && m_socket.state() == QLocalSocket::ConnectedState)
+        m_socket.abort();
     if (m_socket.state() != QLocalSocket::UnconnectedState)
         return;
     if (m_endpoint >= 10)
@@ -77,6 +80,7 @@ void DiscordRpc::readFrames()
             const auto event = QJsonDocument::fromJson(m_socket.read(length)).object();
             if (event.value(QStringLiteral("evt")) == QStringLiteral("READY")) {
                 m_ready = true;
+                m_reconnect.stop();
                 updateActivity();
             }
         } else {
