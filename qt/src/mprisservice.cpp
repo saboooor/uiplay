@@ -89,10 +89,10 @@ public:
 public slots:
     void Next() { m_controller->playbackControl(QStringLiteral("next")); }
     void Previous() { m_controller->playbackControl(QStringLiteral("previous")); }
-    void Pause() { if (m_controller->playing()) m_controller->playbackControl(QStringLiteral("playpause")); }
+    void Pause() { m_controller->playbackControl(QStringLiteral("pause")); }
     void PlayPause() { m_controller->playbackControl(QStringLiteral("playpause")); }
-    void Stop() { if (m_controller->playing()) m_controller->playbackControl(QStringLiteral("playpause")); }
-    void Play() { if (!m_controller->playing()) m_controller->playbackControl(QStringLiteral("playpause")); }
+    void Stop() { Pause(); }
+    void Play() { m_controller->playbackControl(QStringLiteral("play")); }
     void Seek(qlonglong) {}
     void SetPosition(const QDBusObjectPath &, qlonglong) {}
     void OpenUri(const QString &) {}

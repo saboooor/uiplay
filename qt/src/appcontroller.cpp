@@ -182,6 +182,7 @@ void AppController::startReceiver()
 
     appendLog(QStringLiteral("Starting %1 receiver…").arg(selected));
     ++m_receiverSession;
+    m_requestedPlaying.reset();
     m_receiver.start();
     if (!m_receiver.waitForStarted(3000)) {
         appendLog(QStringLiteral("Failed to start receiver: %1").arg(m_receiver.errorString()));
@@ -509,22 +510,59 @@ QString AppController::lengthText() const { return formatTime(m_lengthSeconds); 
 
 void AppController::playbackControl(const QString &control)
 {
+    if (!running())
+        return;
     const QString method = control == QStringLiteral("previous") ? QStringLiteral("Previous")
                            : control == QStringLiteral("next") ? QStringLiteral("Next")
                                                                : QStringLiteral("PlayPause");
     const QString dacpCommand = control == QStringLiteral("previous") ? QStringLiteral("previtem")
                                 : control == QStringLiteral("next") ? QStringLiteral("nextitem")
                                                                     : QStringLiteral("playpause");
-    if (running())
-        sendDacpControl({dacpCommand, method, m_currentDeviceId, m_receiverSession, m_playing});
+    PlaybackRequest request{dacpCommand, method, m_currentDeviceId, m_receiverSession, m_playing};
+    if (dacpCommand == QStringLiteral("playpause")) {
+        // Both transports use PlayPause. Keep the latest requested state
+        // while a toggle is outstanding so two Pause calls cannot resume audio.
+        const bool pending = m_requestedPlaying.has_value() && m_toggleDevice == m_currentDeviceId;
+        const bool current = pending ? *m_requestedPlaying : m_playing;
+        if ((control == QStringLiteral("play") && current)
+            || (control == QStringLiteral("pause") && !current))
+            return;
+        m_requestedPlaying = !current;
+        if (pending)
+            return;
+        m_toggleDevice = m_currentDeviceId;
+        request.toggleId = ++m_toggleId;
+    }
+    sendDacpControl(request);
 }
 
-bool AppController::isCurrentRequest(const PlaybackRequest &request) const
+bool AppController::shouldContinue(const PlaybackRequest &request)
 {
-    // A receiver can restart, switch clients, or report a pause/resume before
-    // discovery or the remote acknowledgement completes.
-    return running() && request.session == m_receiverSession && request.device == m_currentDeviceId
-           && (request.command != QStringLiteral("playpause") || request.playing == m_playing);
+    if (!running() || request.session != m_receiverSession
+        || (request.toggleId && request.toggleId != m_toggleId))
+        return false;
+    if (request.device != m_currentDeviceId) {
+        if (request.toggleId)
+            m_requestedPlaying.reset();
+        return false;
+    }
+    if (request.toggleId && request.playing != m_playing) {
+        // Receiver feedback arrived before the acknowledgement.
+        finishToggle(request);
+        return false;
+    }
+    return true;
+}
+
+void AppController::finishToggle(const PlaybackRequest &request)
+{
+    if (!request.toggleId)
+        return;
+    // Only undo an applied toggle. A failed request leaves the original state intact.
+    const bool undo = request.playing != m_playing && m_requestedPlaying == request.playing;
+    m_requestedPlaying.reset();
+    if (undo)
+        playbackControl(QStringLiteral("playpause"));
 }
 
 void AppController::sendDbusControl(const PlaybackRequest &request, bool legacy)
@@ -539,7 +577,7 @@ void AppController::sendDbusControl(const PlaybackRequest &request, bool legacy)
     auto *call = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message, 2000), this);
     connect(call, &QDBusPendingCallWatcher::finished, this, [this, request, legacy, call] {
         call->deleteLater();
-        if (isCurrentRequest(request))
+        if (shouldContinue(request))
             handleDbusReply(request, legacy, call->reply());
     });
 }
@@ -558,6 +596,7 @@ void AppController::handleDbusReply(const PlaybackRequest &request, bool legacy,
         m_progressStatusTimer.start();
         emit nowPlayingChanged();
     }
+    finishToggle(request);
 }
 
 void AppController::sendDacpControl(const PlaybackRequest &request)
@@ -608,14 +647,14 @@ void AppController::sendDacpControl(const PlaybackRequest &request)
         // Other failures (including a timeout) also emit finished.
         if (error == QProcess::FailedToStart) {
             resolver->deleteLater();
-            if (isCurrentRequest(request))
+            if (shouldContinue(request))
                 sendDbusControl(request);
         }
     });
     connect(resolver, &QProcess::finished, this,
             [this, resolver, request, dacpId, remote](int code, QProcess::ExitStatus status) {
         resolver->deleteLater();
-        if (!isCurrentRequest(request))
+        if (!shouldContinue(request))
             return;
         if (status == QProcess::NormalExit && code == 0) {
             const QString service = QStringLiteral("iTunes_Ctrl_%1").arg(dacpId);
@@ -653,17 +692,19 @@ void AppController::sendDacpRequest(const PlaybackRequest &control, const QStrin
     QNetworkReply *reply = m_dacpNetwork.get(request);
     connect(reply, &QNetworkReply::finished, this, [this, reply, control] {
         reply->deleteLater();
-        if (!isCurrentRequest(control))
+        if (!shouldContinue(control))
             return;
         const auto &command = control.command;
         if (reply->error() != QNetworkReply::NoError) {
             appendLog(QStringLiteral("DACP playback control failed: %1").arg(reply->errorString()));
             sendDbusControl(control);
+            return;
         } else if (command == QStringLiteral("playpause")) {
             m_playing = !m_playing;
             m_progressStatusTimer.start();
             emit nowPlayingChanged();
         }
+        finishToggle(control);
     });
 }
 
