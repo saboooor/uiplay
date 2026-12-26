@@ -87,7 +87,9 @@ export default component$(() => {
               </p>
               {UiPlayStore.NowPlaying.Progress &&
                 UiPlayStore.NowPlaying.Remaining &&
-                UiPlayStore.NowPlaying.Length && (
+                UiPlayStore.NowPlaying.Length &&
+                (UiPlayStore.NowPlaying.Length.min > 0 ||
+                  UiPlayStore.NowPlaying.Length.sec > 0) && (
                   <div class="lum-bg-gray-700/20 mt-6 h-2 w-full overflow-hidden rounded-full">
                     <div
                       class="h-full border-none bg-gray-200/20 transition-all duration-1000 ease-linear"
