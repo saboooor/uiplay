@@ -72,12 +72,25 @@ export default {
       }
 
       // 3. Process the file (binary body) and store in R2
-      const binaryData = await request.arrayBuffer();
+      const binaryData = await request.arrayBuffer().catch(() => null);
+      if (!binaryData?.byteLength) {
+        return new Response('Missing or unreadable artwork', {
+          status: 400,
+          headers: corsHeaders,
+        });
+      }
       const storageKey = `artworks/${deviceId}/albumart.png`;
 
-      await env.BUCKET.put(storageKey, binaryData, {
-        httpMetadata: { contentType: 'image/png' },
-      });
+      try {
+        await env.BUCKET.put(storageKey, binaryData, {
+          httpMetadata: { contentType: 'image/png' },
+        });
+      } catch {
+        return new Response('Artwork storage unavailable', {
+          status: 503,
+          headers: corsHeaders,
+        });
+      }
 
       // 4. Return the public URL for the client to use
       const cdnUrl = `${env.R2_URL}/${storageKey}?t=${Date.now()}`;
