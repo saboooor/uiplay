@@ -11,6 +11,16 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Concurrent Gui ShaderTools Widgets Quick Qml QuickControls2 Network DBus)
 qt_standard_project_setup(REQUIRES 6.5)
 
+if(BUILD_TESTING)
+    enable_testing()
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
+    qt_add_executable(tst_audioanalyzer tests/tst_audioanalyzer.cpp src/audioanalyzer.cpp)
+    target_include_directories(tst_audioanalyzer PRIVATE src)
+    target_link_libraries(tst_audioanalyzer PRIVATE Qt6::Test Qt6::Concurrent)
+    add_test(NAME audioanalyzer COMMAND tst_audioanalyzer)
+    set_tests_properties(audioanalyzer PROPERTIES TIMEOUT 15)
+endif()
+
 qt_add_executable(uiplay-qt
     src/main.cpp
     src/appcontroller.cpp

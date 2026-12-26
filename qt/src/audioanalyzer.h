@@ -12,6 +12,7 @@ class AudioAnalyzer final : public QObject
     Q_OBJECT
 public:
     explicit AudioAnalyzer(QObject *parent = nullptr);
+    ~AudioAnalyzer() override;
     void start();
     QVariantList levels() const { return m_levels; }
 
@@ -30,5 +31,7 @@ private:
     QVariantList m_levels;
     QVariantList m_bandPeaks;
     QElapsedTimer m_lastAnalysis;
+    enum class AnalysisState { Idle, Pending, Discard };
+    AnalysisState m_analysisState = AnalysisState::Idle;
     QFutureWatcher<QPair<QVariantList, QVariantList>> m_analysis;
 };

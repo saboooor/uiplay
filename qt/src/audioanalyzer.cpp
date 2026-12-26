@@ -23,13 +23,27 @@ AudioAnalyzer::AudioAnalyzer(QObject *parent) : QObject(parent)
     connect(&m_capture, &QProcess::readyReadStandardOutput, this, &AudioAnalyzer::consumeAudio);
     connect(&m_capture, &QProcess::finished, this, &AudioAnalyzer::setSilent);
     connect(&m_analysis, &QFutureWatcherBase::finished, this, [this] {
-        const auto result = m_analysis.result();
-        m_levels = result.first;
-        m_bandPeaks = result.second;
-        emit levelsChanged();
+        const bool current = m_analysisState == AnalysisState::Pending;
+        m_analysisState = AnalysisState::Idle;
+        if (current) {
+            const auto result = m_analysis.result();
+            m_levels = result.first;
+            m_bandPeaks = result.second;
+            emit levelsChanged();
+        }
         if (!m_buffer.isEmpty())
             consumeAudio();
     });
+}
+
+AudioAnalyzer::~AudioAnalyzer()
+{
+    // Stop capture before its finished signal can access destroyed level data.
+    disconnect(&m_capture, nullptr, this, nullptr);
+    if (m_capture.state() != QProcess::NotRunning) {
+        m_capture.kill();
+        m_capture.waitForFinished(1000);
+    }
 }
 
 void AudioAnalyzer::start()
@@ -84,7 +98,8 @@ void AudioAnalyzer::consumeAudio()
 
     // Never visualize stale queued audio, and avoid flooding QML with more
     // updates than it can render smoothly.
-    if (m_analysis.isRunning() || (m_lastAnalysis.isValid() && m_lastAnalysis.elapsed() < 33)) {
+    if (m_analysisState != AnalysisState::Idle
+        || (m_lastAnalysis.isValid() && m_lastAnalysis.elapsed() < 33)) {
         if (m_buffer.size() > analysisBytes * 2)
             m_buffer = m_buffer.last(analysisBytes);
         return;
@@ -94,6 +109,7 @@ void AudioAnalyzer::consumeAudio()
     m_lastAnalysis.restart();
     const QVariantList previous = m_levels;
     const QVariantList previousPeaks = m_bandPeaks;
+    m_analysisState = AnalysisState::Pending;
     m_analysis.setFuture(QtConcurrent::run([newest, previous, previousPeaks] {
         return analyze(newest, previous, previousPeaks);
     }));
@@ -150,7 +166,12 @@ QPair<QVariantList, QVariantList> AudioAnalyzer::analyze(const QByteArray &pcm,
 
 void AudioAnalyzer::setSilent()
 {
-    for (int index = 0; index < m_levels.size(); ++index)
-        m_levels[index] = 0.0;
+    // A worker may have completed before its finished signal reaches the UI.
+    if (m_analysisState == AnalysisState::Pending)
+        m_analysisState = AnalysisState::Discard;
+    m_buffer.clear();
+    m_lastAnalysis.invalidate();
+    m_bandPeaks.fill(0.001);
+    m_levels.fill(0.0);
     emit levelsChanged();
 }
