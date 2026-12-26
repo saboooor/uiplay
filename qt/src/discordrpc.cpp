@@ -21,10 +21,10 @@ DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
     m_reconnect.setInterval(10000);
     connect(&m_reconnect, &QTimer::timeout, this, &DiscordRpc::connectDiscord);
     connect(&m_socket, &QLocalSocket::connected, this, [this] {
+        m_lastActivity = QJsonValue::Null;
         sendFrame(0, QJsonObject{{QStringLiteral("v"), 1},
                                  {QStringLiteral("client_id"), QString::fromLatin1(discordApplicationId)}});
-        m_lastActivity = QJsonValue::Null;
-        scheduleActivity();
+        updateActivity();
         m_reconnect.stop();
     });
     connect(&m_socket, &QLocalSocket::disconnected, &m_reconnect, qOverload<>(&QTimer::start));
