@@ -33,5 +33,6 @@ export type UiPlayStoreType = {
       Format: string;
     };
   }[];
+  Desktop?: boolean;
   TerminalOpen?: boolean;
 };
