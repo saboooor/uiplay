@@ -25,6 +25,7 @@
 #include <QUrlQuery>
 
 #include <sys/stat.h>
+#include <utility>
 
 AppController::AppController(QObject *parent) : QObject(parent)
 {
@@ -307,7 +308,7 @@ void AppController::parseReceiverLine(const QString &line)
             emit nowPlayingChanged();
         }
     } else if ((match = capture("connection request from (.*) with deviceID = (.*)")).hasMatch()) {
-        m_currentDeviceId = match.captured(2);
+        setCurrentDeviceId(match.captured(2));
         updateDevice(m_currentDeviceId, match.captured(1));
     } else if ((match = capture("Accepted (.*) client on socket (.*)")).hasMatch()) {
         m_socket = match.captured(2);
@@ -354,7 +355,7 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asar")) line = QStringLiteral("Artist: %1").arg(value);
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asal")) line = QStringLiteral("Album: %1").arg(value);
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asgn")) line = QStringLiteral("Genre: %1").arg(value);
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("cdid")) m_currentDeviceId = value;
+    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("cdid")) setCurrentDeviceId(value);
     else if (kind == QStringLiteral("ssnc") && (code == QStringLiteral("clip") || code == QStringLiteral("conn"))) m_clientIp = value;
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("dapo")) m_dacpPort = value.toUShort();
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("acre")) m_activeRemote = value;
@@ -398,6 +399,24 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
     }
 }
 
+void AppController::setCurrentDeviceId(const QString &id)
+{
+    if (!id.isEmpty() && id == m_currentDeviceId)
+        return;
+    const bool clearArt = !m_currentDeviceId.isEmpty() && !m_albumArt.isEmpty();
+    m_currentDeviceId = id;
+    m_authToken.clear();
+    m_lastArtHash.clear();
+    m_pendingArt.clear();
+    if (auto reply = std::exchange(m_artReply, nullptr))
+        reply->abort();
+    if (clearArt) {
+        m_albumArt.clear();
+        m_remoteAlbumArt.clear();
+        emit nowPlayingChanged();
+    }
+}
+
 void AppController::updateDevice(const QString &id, const QString &name)
 {
     if (id.isEmpty())
@@ -432,6 +451,14 @@ void AppController::loadAlbumArt()
     if (!file.open(QIODevice::ReadOnly))
         return;
     const QByteArray data = file.readAll();
+    if (data.isEmpty())
+        return;
+    const QByteArray hash = QCryptographicHash::hash(data, QCryptographicHash::Sha256);
+    if (hash == m_lastArtHash) {
+        if (!m_artReply && m_remoteAlbumArt.isEmpty())
+            uploadAlbumArt(data);
+        return;
+    }
     const QImage artwork = QImage::fromData(data).scaled(
         64, 64, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     if (!artwork.isNull()) {
@@ -473,6 +500,8 @@ void AppController::loadAlbumArt()
             emit accentColorChanged();
         }
     }
+    m_lastArtHash = hash;
+    m_remoteAlbumArt.clear();
     m_albumArt = QUrl::fromLocalFile(path).toString() + QStringLiteral("?v=%1").arg(++m_artRevision);
     emit nowPlayingChanged();
     uploadAlbumArt(data);
@@ -482,7 +511,8 @@ void AppController::resetSession()
 {
     m_title.clear(); m_artist.clear(); m_album.clear(); m_genre.clear(); m_albumArt.clear();
     m_remoteAlbumArt.clear();
-    m_progressSeconds = 0; m_lengthSeconds = 0; m_currentDeviceId.clear(); m_socket.clear();
+    setCurrentDeviceId({});
+    m_progressSeconds = 0; m_lengthSeconds = 0; m_socket.clear();
     m_clientIp.clear(); m_dacpPort = 0; m_activeRemote.clear();
     m_playing = true;
     m_lastProgressPacket.invalidate();
@@ -643,54 +673,66 @@ QString AppController::appSecret() const
 
 void AppController::uploadAlbumArt(const QByteArray &data)
 {
-    const QByteArray hash = QCryptographicHash::hash(data, QCryptographicHash::Sha256);
-    if (hash == m_lastArtHash || m_currentDeviceId.isEmpty())
+    if (m_currentDeviceId.isEmpty())
         return;
-    const QString secret = appSecret();
-    if (secret.isEmpty()) {
-        appendLog(QStringLiteral("Album-art upload disabled: set UIPLAY_APP_SECRET."));
+
+    // The CDN stores one file per device. Serialize writes to that file and
+    // retain only the newest cover while authentication or an upload runs.
+    m_pendingArt = data;
+    if (m_artReply)
         return;
-    }
-    auto upload = [this, data, hash] {
-        QUrl url(QStringLiteral("https://uiplay.luminescent.dev/upload"));
-        QUrlQuery query;
-        query.addQueryItem(QStringLiteral("device_id"), m_currentDeviceId);
-        url.setQuery(query);
-        QNetworkRequest request(url);
-        request.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + m_authToken.toUtf8());
-        request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("image/png"));
-        QNetworkReply *reply = m_network.post(request, data);
-        connect(reply, &QNetworkReply::finished, this, [this, reply, hash] {
-            if (reply->error() == QNetworkReply::NoError) {
-                m_remoteAlbumArt = QString::fromUtf8(reply->readAll()).trimmed();
-                m_lastArtHash = hash;
-                appendLog(QStringLiteral("Uploaded album art to CDN."));
-                emit nowPlayingChanged();
-            } else {
-                appendLog(QStringLiteral("Album-art upload failed: %1").arg(reply->errorString()));
-            }
-            reply->deleteLater();
-        });
-    };
-    if (!m_authToken.isEmpty()) {
-        upload();
-        return;
-    }
-    QUrl url(QStringLiteral("https://uiplay.luminescent.dev/auth"));
+
+    const bool authenticate = m_authToken.isEmpty();
+    QUrl url(authenticate ? QStringLiteral("https://uiplay.luminescent.dev/auth")
+                          : QStringLiteral("https://uiplay.luminescent.dev/upload"));
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("device_id"), m_currentDeviceId);
     url.setQuery(query);
     QNetworkRequest request(url);
-    request.setRawHeader("X-App-Secret", secret.toUtf8());
-    QNetworkReply *reply = m_network.post(request, QByteArray{});
-    connect(reply, &QNetworkReply::finished, this, [this, reply, upload] {
-        if (reply->error() == QNetworkReply::NoError) {
-            m_authToken = QString::fromUtf8(reply->readAll()).trimmed();
-            upload();
-        } else {
-            appendLog(QStringLiteral("Album-art authentication failed: %1").arg(reply->errorString()));
+    request.setTransferTimeout(15000);
+    if (authenticate) {
+        const QString secret = appSecret();
+        if (secret.isEmpty()) {
+            m_pendingArt.clear();
+            appendLog(QStringLiteral("Album-art upload disabled: set UIPLAY_APP_SECRET."));
+            return;
         }
+        request.setRawHeader("X-App-Secret", secret.toUtf8());
+    } else {
+        request.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + m_authToken.toUtf8());
+        request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("image/png"));
+    }
+
+    QNetworkReply *reply = m_network.post(request, authenticate ? QByteArray{} : data);
+    m_artReply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, authenticate, hash = m_lastArtHash] {
         reply->deleteLater();
+        if (reply != m_artReply)
+            return;
+        m_artReply = nullptr;
+        const QByteArray latest = std::exchange(m_pendingArt, {});
+        if (reply->error() == QNetworkReply::AuthenticationRequiredError)
+            m_authToken.clear();
+        if (!authenticate && hash != m_lastArtHash) {
+            uploadAlbumArt(latest);
+            return;
+        }
+        if (reply->error() != QNetworkReply::NoError) {
+            appendLog((authenticate ? QStringLiteral("Album-art authentication failed: %1")
+                                    : QStringLiteral("Album-art upload failed: %1")).arg(reply->errorString()));
+            return;
+        }
+        const QString result = QString::fromUtf8(reply->readAll()).trimmed();
+        if (result.isEmpty()) {
+            appendLog(QStringLiteral("Empty response from album-art service."));
+        } else if (authenticate) {
+            m_authToken = result;
+            uploadAlbumArt(latest);
+        } else {
+            m_remoteAlbumArt = result;
+            appendLog(QStringLiteral("Uploaded album art to CDN."));
+            emit nowPlayingChanged();
+        }
     });
 }
 

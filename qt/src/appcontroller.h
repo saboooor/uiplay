@@ -4,6 +4,7 @@
 #include <QColor>
 #include <QNetworkAccessManager>
 #include <QObject>
+#include <QPointer>
 #include <QProcess>
 #include <QTimer>
 #include <QVariantList>
@@ -86,6 +87,7 @@ private slots:
 private:
     void appendLog(const QString &line);
     void parseReceiverLine(const QString &line);
+    void setCurrentDeviceId(const QString &id);
     void updateDevice(const QString &id, const QString &name);
     void loadAlbumArt();
     void uploadAlbumArt(const QByteArray &data);
@@ -124,6 +126,8 @@ private:
     QColor m_accentColor;
     bool m_playing = true;
     QByteArray m_lastArtHash;
+    QByteArray m_pendingArt;
+    QPointer<QNetworkReply> m_artReply;
     QString m_authToken;
     QNetworkAccessManager m_network;
     QNetworkAccessManager m_dacpNetwork;
