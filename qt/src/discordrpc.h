@@ -15,12 +15,14 @@ public:
 
 private:
     void connectDiscord();
+    void readFrames();
     void sendFrame(quint32 opcode, const QJsonObject &object);
     void scheduleActivity();
     void updateActivity();
     QJsonValue activity() const;
     AppController *m_controller;
     QLocalSocket m_socket;
+    bool m_ready = false;
     QTimer m_reconnect;
     QTimer m_activityTimer;
     QJsonValue m_lastActivity;
