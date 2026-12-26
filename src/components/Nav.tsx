@@ -42,44 +42,50 @@ export default component$(() => {
         UiPlay
       </Link>
 
-      <Link
-        q:slot="end"
-        href="/settings"
-        class="lum-btn lum-bg-transparent rounded-lum-2 p-2"
-      >
-        <Settings size={16} />
-      </Link>
-      <button
-        q:slot="end"
-        class="lum-btn lum-bg-transparent rounded-lum-2 p-2"
-        onClick$={() => {
-          UiPlayStore.TerminalOpen = !UiPlayStore.TerminalOpen;
-        }}
-      >
-        <Terminal size={16} />
-      </button>
+      <div q:slot="end" class="contents">
+        {UiPlayStore.Desktop && (
+          <>
+            <Link
+              href="/settings"
+              aria-label="Settings"
+              class="lum-btn lum-bg-transparent rounded-lum-2 p-2"
+            >
+              <Settings size={16} />
+            </Link>
+            <button
+              aria-label="Toggle terminal"
+              class="lum-btn lum-bg-transparent rounded-lum-2 p-2"
+              onClick$={() => {
+                UiPlayStore.TerminalOpen = !UiPlayStore.TerminalOpen;
+              }}
+            >
+              <Terminal size={16} />
+            </button>
 
-      <button
-        q:slot="end"
-        class="lum-btn lum-bg-transparent rounded-lum-2 p-2"
-        onClick$={async () => await Window.getCurrent().minimize()}
-      >
-        <Minus size={16} />
-      </button>
-      <button
-        q:slot="end"
-        class="lum-btn lum-bg-transparent rounded-lum-2 p-2"
-        onClick$={async () => await Window.getCurrent().toggleMaximize()}
-      >
-        <Square size={16} />
-      </button>
-      <button
-        q:slot="end"
-        class="lum-btn lum-bg-transparent rounded-lum-2 hover:lum-bg-red p-2"
-        onClick$={async () => await Window.getCurrent().close()}
-      >
-        <X size={16} />
-      </button>
+            <button
+              aria-label="Minimize window"
+              class="lum-btn lum-bg-transparent rounded-lum-2 p-2"
+              onClick$={async () => await Window.getCurrent().minimize()}
+            >
+              <Minus size={16} />
+            </button>
+            <button
+              aria-label="Toggle maximize"
+              class="lum-btn lum-bg-transparent rounded-lum-2 p-2"
+              onClick$={async () => await Window.getCurrent().toggleMaximize()}
+            >
+              <Square size={16} />
+            </button>
+            <button
+              aria-label="Close window"
+              class="lum-btn lum-bg-transparent rounded-lum-2 hover:lum-bg-red p-2"
+              onClick$={async () => await Window.getCurrent().close()}
+            >
+              <X size={16} />
+            </button>
+          </>
+        )}
+      </div>
     </Nav>
   );
 });

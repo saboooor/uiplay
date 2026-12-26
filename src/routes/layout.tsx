@@ -10,7 +10,7 @@ import {
   useVisibleTask$,
 } from '@qwik.dev/core';
 import { listen } from '@tauri-apps/api/event';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -36,18 +36,21 @@ export default component$(() => {
 
   const terminalRef = useSignal<HTMLDivElement>();
   useContextProvider(TerminalRefContext, terminalRef);
-  const fitSignal = useSignal<FitAddon>();
-  const terminalInstance = useSignal<Terminal>();
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    void invoke<UiPlayStoreType['Settings']>('get_settings').then(
-      (settings) => {
-        UiPlayStore.Settings = settings;
-      }
-    );
+  useVisibleTask$(({ cleanup }) => {
+    const container = terminalRef.value;
+    if (!isBrowser || !container || !isTauri()) return;
+    UiPlayStore.Desktop = true;
 
-    if (!terminalRef.value || !isBrowser) return;
+    let disposed = false;
+    void invoke<UiPlayStoreType['Settings']>('get_settings')
+      .then((settings) => {
+        if (!disposed) UiPlayStore.Settings = settings;
+      })
+      .catch((error: unknown) =>
+        console.error('Failed to load settings', error)
+      );
 
     // get current css variable since xterm doesn't support variables directly
     const fgColor =
@@ -63,16 +66,19 @@ export default component$(() => {
         foreground: fgColor,
       },
     });
-    const webLinks = new WebLinksAddon();
-    const search = new SearchAddon();
     const fitAddon = new FitAddon();
 
-    terminalInstance.value = term;
-    fitSignal.value = fitAddon;
+    term.loadAddon(fitAddon);
+    term.loadAddon(new WebLinksAddon());
+    term.loadAddon(new SearchAddon());
+    term.open(container);
 
-    await Promise.all([
+    const resizeObserver = new ResizeObserver(() => fitAddon.fit());
+    resizeObserver.observe(container);
+    const subscriptions = [
       ...['Title', 'Artist', 'Album', 'Genre'].map((eventName) =>
         listen<string>(eventName, (event) => {
+          if (disposed) return;
           UiPlayStore.NowPlaying = {
             ...UiPlayStore.NowPlaying,
             [eventName]: event.payload,
@@ -80,32 +86,32 @@ export default component$(() => {
         })
       ),
       listen<string>('uxplay-output', (event) => {
+        if (disposed) return;
         term.write(event.payload + '\r\n');
         listenToUxPlayOutput(event, UiPlayStore);
       }),
       listen<string>('app-output', (event) => {
+        if (disposed) return;
         term.write(event.payload + '\r\n');
       }),
-    ]);
+    ].map((subscription) =>
+      subscription.catch((error: unknown) => {
+        console.error('Failed to listen for receiver events', error);
+      })
+    );
 
-    term.loadAddon(fitSignal.value);
-    term.loadAddon(webLinks);
-    term.loadAddon(search);
-
-    term.open(terminalRef.value);
-    requestAnimationFrame(() => {
-      fitAddon.fit();
-      term.focus();
-    });
-
-    // Set up resize observer to handle container size changes
-    const resizeObserver = new ResizeObserver(() => {
-      if (fitSignal.value) {
-        fitSignal.value.fit();
+    cleanup(() => {
+      disposed = true;
+      resizeObserver.disconnect();
+      term.dispose();
+      for (const subscription of subscriptions) {
+        void subscription
+          .then((unlisten) => unlisten?.())
+          .catch((error: unknown) =>
+            console.error('Failed to remove listener', error)
+          );
       }
     });
-
-    resizeObserver.observe(terminalRef.value);
   });
 
   return (
