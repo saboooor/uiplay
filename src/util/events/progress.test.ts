@@ -15,7 +15,7 @@ it('keeps the track details when parsing a complete progress line', () => {
   store.NowPlaying = { Title: 'Test' };
   receive(
     store,
-    'audio progress (min:sec): 106:01; remaining: 0:59; track length 107:00'
+    'audio progress (min:sec): 106:01; remaining:   0:59; track length 107:00\r'
   );
   expect(store.NowPlaying).toEqual({
     Title: 'Test',
@@ -30,6 +30,10 @@ it.each([
   '0:04; remaining: 0:56',
   '1:04; remaining: 0:00; track length 1:00',
   '0:04; remaining: 0:60; track length 1:04',
+  '-0:04; remaining: 0:56; track length 1:00',
+  '0:03.5; remaining: 0:57; track length 1:00',
+  '0:04; remaining: 0:56; track length 1:00x',
+  '0:04; remaining: 1:56; track length 1:00',
   '0:04; remaining: 0:56; track length 1:00; 2:00',
   '99999999999999999999:01; remaining: 0:00; track length 1:00',
   '-1:00; remaining: 1:00; track length 2:00',
