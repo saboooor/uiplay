@@ -4,6 +4,7 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace {
@@ -12,6 +13,23 @@ constexpr int sampleRate = 44100;
 constexpr int framesPerAnalysis = 2048;
 constexpr int bytesPerFrame = 4;
 constexpr double pi = 3.14159265358979323846;
+
+struct AnalysisCoefficients
+{
+    std::array<double, framesPerAnalysis> window;
+    std::array<double, bandCount> bands;
+
+    AnalysisCoefficients()
+    {
+        for (int frame = 0; frame < framesPerAnalysis; ++frame)
+            window[frame] = 0.5 - 0.5 * std::cos(2.0 * pi * frame / (framesPerAnalysis - 1));
+        for (int band = 0; band < bandCount; ++band) {
+            const double fraction = double(band) / double(bandCount - 1);
+            const double frequency = 60.0 * std::pow(14000.0 / 60.0, fraction);
+            bands[band] = 2.0 * std::cos(2.0 * pi * frequency / sampleRate);
+        }
+    }
+};
 }
 
 AudioAnalyzer::AudioAnalyzer(QObject *parent) : QObject(parent)
@@ -109,41 +127,38 @@ QPair<QVariantList, QVariantList> AudioAnalyzer::analyze(const QByteArray &pcm,
     QVariantList peaks;
     peaks.reserve(bandCount);
 
-    // Convert stereo to windowed mono once. Previously this cosine and sample
-    // conversion work was repeated independently for every frequency band.
+    static const AnalysisCoefficients coefficients;
     double windowed[framesPerAnalysis];
     double signalEnergy = 0.0;
     for (int frame = 0; frame < framesPerAnalysis; ++frame) {
         const double mono = (double(samples[frame * 2]) + double(samples[frame * 2 + 1])) / 65536.0;
         signalEnergy += mono * mono;
-        const double window = 0.5 - 0.5 * std::cos(2.0 * pi * frame / (framesPerAnalysis - 1));
-        windowed[frame] = mono * window;
+        windowed[frame] = mono * coefficients.window[frame];
     }
 
-    for (int band = 0; band < bandCount; ++band) {
-        const double fraction = double(band) / double(bandCount - 1);
-        const double frequency = 60.0 * std::pow(14000.0 / 60.0, fraction);
-        const double omega = 2.0 * pi * frequency / sampleRate;
-        const double coefficient = 2.0 * std::cos(omega);
-        double q0 = 0.0, q1 = 0.0, q2 = 0.0;
-        for (int frame = 0; frame < framesPerAnalysis; ++frame) {
-            q0 = coefficient * q1 - q2 + windowed[frame];
-            q2 = q1;
-            q1 = q0;
+    // Process independent bands together so the compiler can vectorize the
+    // Goertzel recurrence. Quiet but nonzero samples still affect peak decay.
+    std::array<double, bandCount> q1{}, q2{};
+    if (signalEnergy > 0.0) {
+        for (const double sample : windowed) {
+            for (int band = 0; band < bandCount; ++band) {
+                const double q0 = coefficients.bands[band] * q1[band] - q2[band] + sample;
+                q2[band] = q1[band];
+                q1[band] = q0;
+            }
         }
-        const double power = std::sqrt(std::max(0.0, q1 * q1 + q2 * q2 - coefficient * q1 * q2))
-                             / framesPerAnalysis;
-        next.append(power);
     }
 
     const bool silent = std::sqrt(signalEnergy / framesPerAnalysis) < 0.0006;
     for (int band = 0; band < bandCount; ++band) {
-        const double power = next[band].toDouble();
+        const double a = q1[band], b = q2[band];
+        const double energy = a * a + b * b - coefficients.bands[band] * a * b;
+        const double power = std::sqrt(std::max(0.0, energy)) / framesPerAnalysis;
         const double peak = std::max(0.00001, std::max(power, previousPeaks[band].toDouble() * 0.975));
         peaks.append(peak);
         const double normalized = silent ? 0.0
             : std::pow(std::clamp(power / peak, 0.0, 1.0), 0.72);
-        next[band] = previous[band].toDouble() * 0.45 + normalized * 0.55;
+        next.append(previous[band].toDouble() * 0.45 + normalized * 0.55);
     }
     return {next, peaks};
 }
