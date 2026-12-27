@@ -91,5 +91,8 @@ set(CPACK_DEBIAN_PACKAGE_VERSION "1.0.0~alpha")
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SECTION "sound")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+# dpkg-shlibdeps cannot see the QML plugins loaded by Main.qml at runtime.
+set(CPACK_DEBIAN_PACKAGE_DEPENDS
+    "qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-effects, qml6-module-qtquick-layouts")
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "shairport-sync, avahi-utils, pulseaudio-utils")
 include(CPack)
