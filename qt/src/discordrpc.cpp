@@ -40,7 +40,7 @@ DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
     });
     connect(controller, &AppController::nowPlayingChanged, this, &DiscordRpc::scheduleActivity);
     connect(controller, &AppController::progressChanged, this, &DiscordRpc::scheduleActivity);
-    QTimer::singleShot(0, this, &DiscordRpc::connectDiscord);
+    QTimer::singleShot(0, this, &DiscordRpc::scheduleActivity);
 }
 
 void DiscordRpc::connectDiscord()
@@ -49,6 +49,10 @@ void DiscordRpc::connectDiscord()
         m_socket.abort();
     if (m_socket.state() != QLocalSocket::UnconnectedState)
         return;
+    if (m_controller->title().isEmpty()) {
+        m_reconnect.stop();
+        return;
+    }
     if (m_endpoint >= 10)
         m_endpoint = 0;
     QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
@@ -109,8 +113,17 @@ void DiscordRpc::sendFrame(quint32 opcode, const QJsonObject &object)
 
 void DiscordRpc::scheduleActivity()
 {
-    if (m_socket.state() == QLocalSocket::ConnectedState && !m_activityTimer.isActive())
+    if (m_socket.state() == QLocalSocket::UnconnectedState) {
+        if (m_controller->title().isEmpty()) {
+            m_reconnect.stop();
+        } else if (!m_reconnect.isActive()) {
+            // Arm the retry before discovery so a metadata burst starts only one scan.
+            m_reconnect.start();
+            connectDiscord();
+        }
+    } else if (m_socket.state() == QLocalSocket::ConnectedState && !m_activityTimer.isActive()) {
         m_activityTimer.start();
+    }
 }
 
 QJsonValue DiscordRpc::activity() const
