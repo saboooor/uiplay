@@ -20,6 +20,11 @@ ApplicationWindow {
     onDevicePanelOpenChanged: Qt.callLater(mainPage.revealPanel)
     palette.highlight: appController.accentColor
 
+    // Metadata is supplied by the sender and may contain literal markup.
+    component MetadataLabel: Label {
+        textFormat: Text.PlainText
+    }
+
     component PlaybackVisualizer: Item {
         implicitWidth: 150
         implicitHeight: 38
@@ -259,9 +264,16 @@ ApplicationWindow {
                     id: trackDetails
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    Label { text: appController.title; font.bold: true; font.pixelSize: 28; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                    Label { text: appController.artist; opacity: 0.8; font.pixelSize: 22; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                    Label {
+                    MetadataLabel {
+                        objectName: "trackTitle"
+                        text: appController.title
+                        font.bold: true
+                        font.pixelSize: 28
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                    MetadataLabel { text: appController.artist; opacity: 0.8; font.pixelSize: 22; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                    MetadataLabel {
                         text: [appController.album, appController.genre].filter(value => value !== "").join(" · ")
                         opacity: 0.65
                         font.pixelSize: 16
@@ -408,13 +420,14 @@ ApplicationWindow {
                                 ColumnLayout {
                                     spacing: 2
                                     Layout.fillWidth: true
-                                    Label {
+                                    MetadataLabel {
+                                        objectName: "senderName"
                                         text: modelData.name || qsTr("AirPlay device")
                                         font.bold: true
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
-                                    Label {
+                                    MetadataLabel {
                                         text: [modelData.format || "", modelData.userAgent || ""]
                                               .filter(value => value !== "").join(" · ")
                                         visible: text !== ""
@@ -423,7 +436,7 @@ ApplicationWindow {
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
-                                    Label {
+                                    MetadataLabel {
                                         text: modelData.deviceId
                                         opacity: 0.42
                                         font.pixelSize: 10
