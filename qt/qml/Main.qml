@@ -7,10 +7,47 @@ ApplicationWindow {
     id: root
     width: 900
     height: 650
-    minimumWidth: 680
-    minimumHeight: 480
+    minimumWidth: compact ? Math.max(416, miniPlayer.implicitWidth + 32) : 680
+    minimumHeight: compact ? Math.max(144, miniPlayer.implicitHeight + 32) : 480
     visible: true
     title: qsTr("UiPlay")
+    property bool compact: false
+    property size fullSize: Qt.size(900, 650)
+    property int fullVisibility: Window.Windowed
+    readonly property bool dialogOpen: settingsDialog.visible || terminalDialog.visible
+    onDialogOpenChanged: if (dialogOpen && compact) toggleMiniPlayer()
+    onVisibilityChanged: {
+        if (visibility === Window.Maximized || visibility === Window.FullScreen)
+            compact = false
+    }
+
+    function toggleMiniPlayer() {
+        if (compact) {
+            compact = false
+            width = fullSize.width
+            height = fullSize.height
+            if (fullVisibility === Window.Maximized || fullVisibility === Window.FullScreen)
+                visibility = fullVisibility
+        } else {
+            fullVisibility = visibility
+            if (visibility === Window.Windowed)
+                fullSize = Qt.size(width, height)
+            else
+                showNormal()
+            compact = true
+            width = Math.max(460, minimumWidth)
+            height = minimumHeight
+        }
+    }
+
+    Shortcut {
+        id: miniShortcut
+        sequence: "Ctrl+M"
+        autoRepeat: false
+        enabled: !root.dialogOpen
+        onActivated: root.toggleMiniPlayer()
+    }
+
     readonly property bool portraitLayout: width < height
     readonly property real bassLevel: Math.max(
         appController.visualizerLevels[0] || 0,
@@ -139,8 +176,101 @@ ApplicationWindow {
         }
     }
 
+    ToolButton {
+        objectName: "showMiniPlayer"
+        z: 1
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: 8
+        visible: !root.compact
+        text: qsTr("Mini player")
+        icon.name: "view-restore"
+        onClicked: root.toggleMiniPlayer()
+        ToolTip.text: qsTr("Mini player (%1)").arg(miniShortcut.nativeText)
+        ToolTip.visible: hovered
+    }
+
+    RowLayout {
+        id: miniPlayer
+        visible: root.compact
+        anchors.centerIn: parent
+        width: Math.min(600, parent.width - 32)
+        spacing: 16
+        readonly property bool hasTrack: appController.title !== ""
+
+        Rectangle {
+            Layout.preferredWidth: 108
+            Layout.preferredHeight: 108
+            color: root.palette.base
+            radius: 12
+            Label {
+                anchors.centerIn: parent
+                visible: thumbnail.status !== Image.Ready
+                text: "◉"
+                color: palette.highlight
+                font.pixelSize: 44
+            }
+            Image {
+                id: thumbnail
+                anchors.fill: parent
+                source: miniPlayer.visible && miniPlayer.hasTrack ? appController.albumArt : ""
+                sourceSize: Qt.size(216, 216)
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 3
+            Label {
+                objectName: "miniTitle"
+                text: miniPlayer.hasTrack ? appController.title : appController.receiverName
+                textFormat: Text.PlainText
+                font.bold: true
+                font.pixelSize: 17
+                maximumLineCount: 1
+                elide: Text.ElideRight
+                Layout.preferredWidth: 1
+                Layout.fillWidth: true
+            }
+            Label {
+                text: miniPlayer.hasTrack ? (appController.artist || appController.album)
+                      : appController.running ? qsTr("Ready for AirPlay") : qsTr("Receiver stopped")
+                textFormat: Text.PlainText
+                maximumLineCount: 1
+                elide: Text.ElideRight
+                opacity: 0.75
+                Layout.preferredWidth: 1
+                Layout.fillWidth: true
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                RowLayout { id: miniControls; visible: miniPlayer.hasTrack }
+                Item { Layout.fillWidth: true }
+                ToolButton {
+                    objectName: "expandPlayer"
+                    text: qsTr("Expand")
+                    onClicked: root.toggleMiniPlayer()
+                    ToolTip.text: qsTr("Full player (%1)").arg(miniShortcut.nativeText)
+                    ToolTip.visible: hovered
+                }
+            }
+        }
+    }
+
+    ProgressBar {
+        visible: root.compact && miniPlayer.hasTrack && appController.lengthSeconds > 0
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        to: Math.max(1, appController.lengthSeconds)
+        value: appController.progressSeconds
+    }
+
     Flickable {
         id: mainPage
+        visible: !root.compact
         objectName: "playerViewport"
         anchors.fill: parent
         anchors.margins: 32
@@ -163,7 +293,7 @@ ApplicationWindow {
             id: contentSurface
             readonly property real topSpace: playbackVisualizer.visible ? playbackVisualizer.height + 32 : 20
             readonly property real availableHeight: mainPage.height - topSpace - 20
-            readonly property real landscapeHeight: Math.min(availableHeight, 430)
+            readonly property real landscapeHeight: Math.max(48, Math.min(availableHeight, 430))
             anchors.horizontalCenter: parent.horizontalCenter
             y: Math.max(topSpace, (mainPage.height - height - mainPage.panelHeight) / 2)
             width: Math.min(parent.width - 40, 850)
@@ -282,6 +412,13 @@ ApplicationWindow {
                         Label { text: appController.lengthText; opacity: 0.65 }
                     }
                     RowLayout {
+                        id: fullControls
+                        Layout.alignment: Qt.AlignHCenter
+                    }
+                    RowLayout {
+                        // Keep one set of transport buttons and move it between the two layouts.
+                        objectName: "playbackButtons"
+                        parent: root.compact ? miniControls : fullControls
                         Layout.alignment: Qt.AlignHCenter
                         ToolButton {
                             icon.name: "media-skip-backward"
