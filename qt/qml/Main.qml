@@ -205,15 +205,38 @@ ApplicationWindow {
 
             ColumnLayout {
                 visible: appController.title === ""
-                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: true
                 spacing: 8
                 Label { text: "◉"; font.pixelSize: 72; color: palette.highlight; Layout.alignment: Qt.AlignHCenter }
                 Label { text: qsTr("UiPlay"); font.bold: true; font.pixelSize: 36; Layout.alignment: Qt.AlignHCenter }
-                Label { text: qsTr("Ready for AirPlay"); opacity: 0.7; font.pixelSize: 18; Layout.alignment: Qt.AlignHCenter }
                 Label {
-                    text: appController.running ? qsTr("Receiver is running") : qsTr("Receiver is not running")
-                    color: appController.running ? palette.highlight : palette.brightText
+                    text: appController.running ? qsTr("Choose this receiver in AirPlay") : qsTr("Receiver stopped")
+                    opacity: 0.7
+                    font.pixelSize: 18
                     Layout.alignment: Qt.AlignHCenter
+                }
+                Label {
+                    objectName: "advertisedName"
+                    visible: appController.running
+                    text: appController.receiverName
+                    textFormat: Text.PlainText
+                    elide: Text.ElideMiddle
+                    horizontalAlignment: Text.AlignHCenter
+                    color: palette.highlight
+                    font.bold: true
+                    Layout.fillWidth: true
+                }
+                Button {
+                    objectName: "startReceiver"
+                    visible: !appController.running
+                    text: qsTr("Start receiver")
+                    icon.name: "media-playback-start"
+                    Layout.alignment: Qt.AlignHCenter
+                    onClicked: {
+                        appController.startReceiver()
+                        if (!appController.running)
+                            terminalDialog.open()
+                    }
                 }
             }
 
@@ -468,6 +491,16 @@ ApplicationWindow {
                             opacity: 0.52
                             font.pixelSize: 11
                             Layout.fillWidth: true
+                        }
+                        Button {
+                            objectName: "stopReceiver"
+                            visible: appController.running
+                            text: qsTr("Stop receiver")
+                            icon.name: "media-playback-stop"
+                            onClicked: {
+                                appController.stopReceiver()
+                                root.devicePanelOpen = false
+                            }
                         }
                         ToolButton {
                             icon.name: "utilities-terminal"

@@ -22,7 +22,7 @@ TestCase {
         readonly property string lengthText: "1:00"
         readonly property var visualizerLevels: []
         readonly property color accentColor: "blue"
-        readonly property string receiverName: "UiPlay"
+        property string receiverName: "UiPlay"
         readonly property string provider: "shairport"
         readonly property string logs: ""
     }
@@ -62,5 +62,18 @@ TestCase {
         tryVerify(() => panel.mapToItem(viewport, 0, panel.height).y <= viewport.height)
         player.devicePanelOpen = false
         tryCompare(viewport, "contentY", 0)
+    }
+
+    function test_receiverName() {
+        player.width = 680
+        player.height = 480
+        appController.title = ""
+        appController.receiverName = "<b>Kitchen</b> " + "x".repeat(200)
+        const name = findChild(player, "advertisedName")
+        tryCompare(name, "visible", true)
+        compare(name.text, appController.receiverName)
+        compare(name.textFormat, Text.PlainText)
+        tryVerify(() => name.truncated && name.width < player.width)
+        appController.receiverName = "UiPlay"
     }
 }
