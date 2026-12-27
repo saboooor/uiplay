@@ -33,6 +33,7 @@ class AppController final : public QObject
     Q_PROPERTY(int lengthSeconds READ lengthSeconds NOTIFY progressChanged)
     Q_PROPERTY(QString progressText READ progressText NOTIFY progressChanged)
     Q_PROPERTY(QString lengthText READ lengthText NOTIFY progressChanged)
+    Q_PROPERTY(QString remainingText READ remainingText NOTIFY progressChanged)
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     Q_PROPERTY(QString logs READ logs NOTIFY logsChanged)
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
@@ -53,6 +54,7 @@ public:
     int lengthSeconds() const { return m_lengthSeconds; }
     QString progressText() const;
     QString lengthText() const;
+    QString remainingText() const;
     QVariantList devices() const { return m_devices; }
     QString logs() const { return m_logs; }
     bool running() const;

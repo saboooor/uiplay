@@ -646,6 +646,10 @@ QString AppController::formatTime(int seconds)
 
 QString AppController::progressText() const { return formatTime(m_progressSeconds); }
 QString AppController::lengthText() const { return formatTime(m_lengthSeconds); }
+QString AppController::remainingText() const
+{
+    return formatTime(qMax(0, m_lengthSeconds - m_progressSeconds));
+}
 
 void AppController::playbackControl(const QString &control)
 {
