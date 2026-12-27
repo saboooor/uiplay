@@ -262,32 +262,57 @@ bool AppController::prepareMetadataPipe()
     return true;
 }
 
+// Bound incomplete lines in bytes and the retained terminal log in characters.
+static constexpr qsizetype maxLogSize = 100000;
+
 void AppController::readStandardOutput()
 {
-    m_stdoutBuffer += m_receiver.readAllStandardOutput();
-    m_stdoutBuffer.replace('\r', '\n');
-    qsizetype newline = 0;
-    while ((newline = m_stdoutBuffer.indexOf('\n')) >= 0) {
-        const QString line = QString::fromUtf8(m_stdoutBuffer.first(newline)).trimmed();
-        m_stdoutBuffer.remove(0, newline + 1);
-        if (!line.isEmpty()) {
-            appendLog(line);
-            parseReceiverLine(line);
-        }
-    }
+    readReceiverLines(m_receiver.readAllStandardOutput(), QProcess::StandardOutput);
 }
 
 void AppController::readStandardError()
 {
-    const QStringList lines = QString::fromUtf8(m_receiver.readAllStandardError()).split(QLatin1Char('\n'));
-    for (const QString &line : lines)
-        if (!line.trimmed().isEmpty())
-            appendLog(QStringLiteral("[STDERR] %1").arg(line.trimmed()));
+    readReceiverLines(m_receiver.readAllStandardError(), QProcess::StandardError);
+}
+
+void AppController::readReceiverLines(QByteArray data, QProcess::ProcessChannel channel)
+{
+    const bool error = channel == QProcess::StandardError;
+    OutputLine &pending = error ? m_stderrBuffer : m_stdoutBuffer;
+    // Scan only new bytes. A UTF-8 character can span several process reads.
+    data.replace('\r', '\n');
+    QByteArrayView remaining(data);
+    while (!remaining.isEmpty()) {
+        const qsizetype end = remaining.indexOf('\n');
+        const QByteArrayView part = end < 0 ? remaining : remaining.first(end);
+        if (!pending.discarding) {
+            if (pending.bytes.size() + part.size() > maxLogSize) {
+                // Never interpret the tail of an oversized line as a new event.
+                pending.bytes.clear();
+                pending.discarding = true;
+                appendLog(tr("Skipped oversized receiver output line."));
+            } else {
+                pending.bytes.append(part);
+            }
+        }
+        if (end < 0)
+            return;
+        remaining = remaining.sliced(end + 1);
+        const QString line = QString::fromUtf8(pending.bytes).trimmed();
+        pending.clear();
+        if (line.isEmpty())
+            continue;
+        appendLog(error ? QStringLiteral("[STDERR] %1").arg(line) : line);
+        if (!error)
+            parseReceiverLine(line);
+    }
 }
 
 void AppController::receiverFinished(int exitCode, QProcess::ExitStatus status)
 {
-    appendLog(QString::fromUtf8(m_stdoutBuffer).trimmed());
+    // Flush partial diagnostics, but never act on an incomplete stdout event.
+    readReceiverLines("\n", QProcess::StandardError);
+    appendLog(QString::fromUtf8(m_stdoutBuffer.bytes).trimmed());
     resetSession();
     appendLog(QStringLiteral("Receiver stopped (exit %1%2).").arg(exitCode).arg(
         status == QProcess::CrashExit ? QStringLiteral(", crashed") : QString()));
@@ -299,9 +324,8 @@ void AppController::appendLog(const QString &line)
     if (line.isEmpty())
         return;
     m_logs += line + QLatin1Char('\n');
-    constexpr qsizetype maximum = 100000;
-    if (m_logs.size() > maximum)
-        m_logs.remove(0, m_logs.size() - maximum);
+    if (m_logs.size() > maxLogSize)
+        m_logs.remove(0, m_logs.size() - maxLogSize);
     emit logsChanged();
 }
 
