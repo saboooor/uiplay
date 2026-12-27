@@ -54,6 +54,26 @@ TestCase {
         tryCompare(player, "width", 730)
         tryCompare(player, "height", 530)
         compare(controls.parent, full)
+        keyClick(Qt.Key_Space)
+        compare(player.compact, false)
+    }
+
+    function test_miniPlayerRestoresWindow() {
+        for (const state of [Window.Maximized, Window.FullScreen]) {
+            player.width = 710
+            player.height = 514
+            player.visibility = state
+            tryCompare(player, "visibility", state)
+            player.toggleMiniPlayer()
+            tryCompare(player, "compact", true)
+            tryVerify(() => player.width < 680 && player.height < 220)
+            player.toggleMiniPlayer()
+            tryCompare(player, "visibility", state)
+            player.showNormal()
+            tryCompare(player, "visibility", Window.Windowed)
+            tryCompare(player, "width", 710)
+            tryCompare(player, "height", 514)
+        }
     }
 
     function cleanup() {

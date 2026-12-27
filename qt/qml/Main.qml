@@ -21,22 +21,50 @@ ApplicationWindow {
             compact = false
     }
 
+    // Wayland can send the normal window size after showNormal() returns.
+    // Fall back only when the window manager restores without a resize.
+    Timer {
+        id: restoreWait
+        interval: 1000
+        onTriggered: root.enterMiniPlayer()
+    }
+    onWidthChanged: if (restoreWait.running) Qt.callLater(enterMiniPlayer)
+    onHeightChanged: if (restoreWait.running) Qt.callLater(enterMiniPlayer)
+
+    function enterMiniPlayer() {
+        restoreWait.stop()
+        if (compact || dialogOpen || visibility !== Window.Windowed)
+            return
+        fullSize = Qt.size(width, height)
+        compact = true
+        width = Math.max(460, minimumWidth)
+        height = minimumHeight
+    }
+
+    function restoreVisibility() {
+        frameSwapped.disconnect(restoreVisibility)
+        if (!compact && visibility === Window.Windowed)
+            visibility = fullVisibility
+    }
+
     function toggleMiniPlayer() {
+        if (!dialogOpen)
+            contentItem.forceActiveFocus()
         if (compact) {
             compact = false
             width = fullSize.width
             height = fullSize.height
+            // Commit the normal dimensions before maximizing again.
             if (fullVisibility === Window.Maximized || fullVisibility === Window.FullScreen)
-                visibility = fullVisibility
+                frameSwapped.connect(restoreVisibility)
         } else {
             fullVisibility = visibility
             if (visibility === Window.Windowed)
-                fullSize = Qt.size(width, height)
-            else
+                enterMiniPlayer()
+            else {
+                restoreWait.start()
                 showNormal()
-            compact = true
-            width = Math.max(460, minimumWidth)
-            height = minimumHeight
+            }
         }
     }
 
