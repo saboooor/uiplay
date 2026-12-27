@@ -45,15 +45,18 @@ TestCase {
     function test_panel(data) {
         const viewport = findChild(player, "playerViewport")
         const panel = findChild(player, "devicePanel")
+        const rows = findChild(panel, "deviceRows")
         player.width = data.width
         player.height = data.height
         appController.title = data.playing ? "Track name" : ""
         appController.devices = Array.from({ length: data.devices }, (_, i) => ({
             name: "Test device", deviceId: String(i), connected: false
         }))
+        compare(rows.count, 0)
         tryCompare(viewport, "height", data.height - 64)
         tryCompare(viewport, "contentHeight", viewport.height)
         player.devicePanelOpen = true
+        tryCompare(rows, "count", data.devices)
         tryVerify(() => panel.height > 50 + data.devices * 40)
         tryVerify(() => panel.mapToItem(viewport, 0, 0).y >= 0
                   && panel.mapToItem(viewport, 0, Math.min(panel.height, 50)).y <= viewport.height)
@@ -61,6 +64,7 @@ TestCase {
             viewport.contentY = viewport.contentHeight - viewport.height
         tryVerify(() => panel.mapToItem(viewport, 0, panel.height).y <= viewport.height)
         player.devicePanelOpen = false
+        tryCompare(rows, "count", 0)
         tryCompare(viewport, "contentY", 0)
     }
 }

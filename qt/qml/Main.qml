@@ -357,9 +357,9 @@ ApplicationWindow {
                             Layout.fillWidth: true
                         }
                         Label {
-                            text: appController.devices.length === 0
+                            text: deviceRows.count === 0
                                   ? qsTr("Waiting")
-                                  : qsTr("%1 known").arg(appController.devices.length)
+                                  : qsTr("%1 known").arg(deviceRows.count)
                             opacity: 0.55
                             font.pixelSize: 12
                         }
@@ -374,7 +374,9 @@ ApplicationWindow {
                     }
 
                     Repeater {
-                        model: appController.devices
+                        id: deviceRows
+                        objectName: "deviceRows"
+                        model: deviceSurface.visible ? appController.devices : null
                         delegate: Rectangle {
                             required property var modelData
                             Layout.fillWidth: true
