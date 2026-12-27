@@ -7,15 +7,18 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QImage>
+#include <QImageReader>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QNetworkProxy>
@@ -389,6 +392,13 @@ void AppController::parseReceiverLine(const QString &line)
 
 void AppController::handleMetadata(const QString &kind, const QString &code, const QByteArray &data)
 {
+    // PICT is binary and can be several megabytes. Process the bytes from
+    // the pipe directly instead of converting them to text and rereading them.
+    if (kind == QStringLiteral("ssnc") && code == QStringLiteral("PICT")) {
+        if (!data.isEmpty())
+            loadAlbumArt(data);
+        return;
+    }
     const QString value = QString::fromUtf8(data);
     QString line;
     if (kind == QStringLiteral("core") && code == QStringLiteral("minm")) line = QStringLiteral("Title: %1").arg(value);
@@ -436,15 +446,6 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
                            formatTime(length / 44100)));
         setProgress(position / 44100, length / 44100);
         return;
-    } else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("PICT")) {
-        if (data.isEmpty())
-            return;
-        QSaveFile art(configPath(QStringLiteral("albumart.png")));
-        if (!art.open(QIODevice::WriteOnly) || art.write(data) != data.size() || !art.commit()) {
-            appendLog(tr("Failed to save album art: %1").arg(art.errorString()));
-            return;
-        }
-        line = QStringLiteral("coverart size %1").arg(data.size());
     }
     if (!line.isEmpty()) {
         appendLog(line);
@@ -497,23 +498,41 @@ void AppController::forgetDevice(const QString &deviceId)
     emit devicesChanged();
 }
 
-void AppController::loadAlbumArt()
+void AppController::loadAlbumArt(QByteArray data)
 {
     const QString path = configPath(QStringLiteral("albumart.png"));
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-        return;
-    const QByteArray data = file.readAll();
-    if (data.isEmpty())
-        return;
+    const bool fromPipe = !data.isEmpty();
+    if (!fromPipe) {
+        // UxPlay supplies a file, while Shairport supplies the picture itself.
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly))
+            return;
+        data = file.readAll();
+        if (data.isEmpty())
+            return;
+    }
     const QByteArray hash = QCryptographicHash::hash(data, QCryptographicHash::Sha256);
+    if (fromPipe) {
+        if (hash != m_lastArtHash || QFileInfo(path).size() != data.size()) {
+            QSaveFile art(path);
+            if (!art.open(QIODevice::WriteOnly) || art.write(data) != data.size() || !art.commit()) {
+                appendLog(tr("Failed to save album art: %1").arg(art.errorString()));
+                return;
+            }
+        }
+        appendLog(QStringLiteral("coverart size %1").arg(data.size()));
+    }
     if (hash == m_lastArtHash) {
         if (!m_artReply && m_remoteAlbumArt.isEmpty())
             uploadAlbumArt(data);
         return;
     }
-    const QImage artwork = QImage::fromData(data).scaled(
-        64, 64, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    // Let image plugins that support scaled decoding skip full-size pixels.
+    QBuffer buffer(&data);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer);
+    reader.setScaledSize(QSize(64, 64));
+    const QImage artwork = reader.read();
     if (!artwork.isNull()) {
         QHash<quint16, QPair<int, QColor>> colors;
         for (int y = 0; y < artwork.height(); ++y) {
