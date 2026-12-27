@@ -8,6 +8,9 @@ cleanup() {
         kill "$app" 2>/dev/null || true
         wait "$app" 2>/dev/null || true
     fi
+    for pidfile in "$work"/*.pid; do
+        if [[ -s "$pidfile" ]]; then kill "$(cat "$pidfile")" 2>/dev/null || true; fi
+    done
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -16,13 +19,14 @@ echo '{"Provider":"uxplay"}' > "$work/uiplay/settings.json"
 ln -s "$(command -v stdbuf)" "$work/bin/stdbuf"
 cat > "$work/bin/uxplay" <<'RECEIVER'
 #!/bin/sh
+echo $$ > "$HOME/receiver.pid"
 printf 'dacp-id=fixture\nactive-remote=test\n' > "$HOME/uiplay/uxplay.dacp"
 echo 'Title: Test track'
 exec /bin/sleep 30
 RECEIVER
 cat > "$work/bin/avahi-browse" <<'RESOLVER'
 #!/bin/sh
-: > "$HOME/resolving"
+echo $$ > "$HOME/resolving.pid"
 exec /bin/sleep 10
 RESOLVER
 chmod +x "$work/bin/"{uxplay,avahi-browse}
@@ -45,12 +49,21 @@ done
 # resolver is still waiting, before the three-second discovery timeout.
 busctl --user --timeout=1s call "${player[@]}" Next
 for ((i = 0; i < 50; ++i)); do
-    [[ -e "$work/resolving" ]] && break
+    [[ -s "$work/resolving.pid" ]] && break
     sleep 0.02
 done
-[[ -e "$work/resolving" ]]
+[[ -s "$work/resolving.pid" ]]
 [[ "$(status)" == 's "Playing"' ]]
-busctl --user --timeout=1s call org.mpris.MediaPlayer2.UiPlay /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Quit
+
+# A session manager can terminate UiPlay while discovery is still in flight.
+kill -TERM "$app"
 wait "$app"
 app=
+for pidfile in "$work"/*.pid; do
+    if kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+        echo "Child process survived termination: $pidfile" >&2
+        exit 1
+    fi
+done
+test ! -e "$work/uiplay/uxplay.dacp"
 TEST
