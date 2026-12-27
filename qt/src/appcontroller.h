@@ -36,6 +36,7 @@ class AppController final : public QObject
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     Q_PROPERTY(QString logs READ logs NOTIFY logsChanged)
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+    Q_PROPERTY(QString sleepUntil READ sleepUntil NOTIFY sleepTimerChanged)
 
 public:
     explicit AppController(QObject *parent = nullptr);
@@ -56,6 +57,7 @@ public:
     QVariantList devices() const { return m_devices; }
     QString logs() const { return m_logs; }
     bool running() const;
+    QString sleepUntil() const;
     bool playing() const { return m_playing; }
     QVariantList visualizerLevels() const;
     QColor accentColor() const { return m_accentColor; }
@@ -68,6 +70,7 @@ public:
     Q_INVOKABLE void startReceiver();
     Q_INVOKABLE void restartReceiver();
     Q_INVOKABLE void stopReceiver();
+    Q_INVOKABLE void setSleepTimer(int minutes);
     Q_INVOKABLE void playbackControl(const QString &control);
     Q_INVOKABLE void forgetDevice(const QString &deviceId);
 
@@ -75,6 +78,7 @@ signals:
     void settingsChanged();
     void nowPlayingChanged();
     void progressChanged();
+    void sleepTimerChanged();
     void devicesChanged();
     void logsChanged();
     void runningChanged();
@@ -154,6 +158,7 @@ private:
     QString m_authToken;
     QNetworkAccessManager m_network;
     QNetworkAccessManager m_dacpNetwork;
+    QTimer m_sleepTimer;
     QTimer m_progressStatusTimer;
     MprisService *m_mpris = nullptr;
     DiscordRpc *m_discord = nullptr;

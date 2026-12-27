@@ -15,6 +15,7 @@
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QImage>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -24,6 +25,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTime>
 #include <QTimer>
 #include <QUrlQuery>
 
@@ -55,6 +57,13 @@ AppController::AppController(QObject *parent) : QObject(parent)
     connect(&m_receiver, &QProcess::readyReadStandardOutput, this, &AppController::readStandardOutput);
     connect(&m_receiver, &QProcess::readyReadStandardError, this, &AppController::readStandardError);
     connect(&m_receiver, &QProcess::finished, this, &AppController::receiverFinished);
+    m_sleepTimer.setSingleShot(true);
+    m_sleepTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_sleepTimer, &QTimer::timeout, this, [this] {
+        appendLog(tr("Sleep timer expired. Stopping receiver."));
+        stopReceiver();
+        emit sleepTimerChanged();
+    });
     m_progressStatusTimer.setInterval(5000);
     m_progressStatusTimer.setSingleShot(true);
     connect(&m_progressStatusTimer, &QTimer::timeout, this, [this] { setPlaying(false); });
@@ -238,6 +247,28 @@ void AppController::stopReceiver()
     }
 }
 
+QString AppController::sleepUntil() const
+{
+    if (!m_sleepTimer.isActive())
+        return {};
+    const QTime end = QTime::currentTime().addMSecs(m_sleepTimer.remainingTime());
+    return QLocale().toString(end, QLocale::ShortFormat);
+}
+
+void AppController::setSleepTimer(int minutes)
+{
+    if (minutes == 0) {
+        if (!m_sleepTimer.isActive())
+            return;
+        m_sleepTimer.stop();
+    } else {
+        if (!running() || minutes < 0 || minutes > 24 * 60)
+            return;
+        m_sleepTimer.start(minutes * 60'000);
+    }
+    emit sleepTimerChanged();
+}
+
 void AppController::restartReceiver()
 {
     applySettings(m_receiverName, m_provider);
@@ -289,6 +320,7 @@ void AppController::receiverFinished(int exitCode, QProcess::ExitStatus status)
 {
     appendLog(QString::fromUtf8(m_stdoutBuffer).trimmed());
     resetSession();
+    setSleepTimer(0);
     appendLog(QStringLiteral("Receiver stopped (exit %1%2).").arg(exitCode).arg(
         status == QProcess::CrashExit ? QStringLiteral(", crashed") : QString()));
     emit runningChanged();

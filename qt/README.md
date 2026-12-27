@@ -14,6 +14,12 @@ The application expects either `shairport-sync` or `uxplay` to be installed.
 The live frequency visualizer uses `parec` from `pulseaudio-utils` to capture
 the default output monitor on PulseAudio or PipeWire's PulseAudio compatibility
 service. Without `parec`, the visualizer remains idle.
+
+Use **Sleep timer** to stop receiving after 15, 30, 45, 60 or 90 minutes.
+The button shows the local stop time. Open it again to change or cancel the
+timer. UiPlay stays open when the timer expires. Stopping or restarting the
+receiver cancels the timer.
+
 Shairport metadata, album art, receiver lifecycle, settings, device state, logs,
 and its D-Bus playback controls are handled by the C++ backend. Window borders,
 the title bar, and window controls are supplied by the native window manager.
