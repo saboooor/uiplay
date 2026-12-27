@@ -395,16 +395,28 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asar")) line = QStringLiteral("Artist: %1").arg(value);
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asal")) line = QStringLiteral("Album: %1").arg(value);
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asgn")) line = QStringLiteral("Genre: %1").arg(value);
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("cdid")) setCurrentDeviceId(value);
     else if (kind == QStringLiteral("ssnc") && (code == QStringLiteral("clip") || code == QStringLiteral("conn"))) m_clientIp = value;
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("dapo")) m_dacpPort = value.toUShort();
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("acre")) m_activeRemote = value;
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("snam")) { updateDevice(m_currentDeviceId, value); return; }
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("snua")) line = QStringLiteral("Client identified as User-Agent: %1").arg(value);
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("pbeg")) {
+    else if (kind == QStringLiteral("ssnc") && (code == QStringLiteral("snam")
+             || code == QStringLiteral("cdid") || code == QStringLiteral("snua"))) {
+        // AirPlay 2 can publish the name before the device ID, and both
+        // fields can arrive before or after the stream begins.
+        if (code == QStringLiteral("cdid"))
+            setCurrentDeviceId(value);
+        else if (code == QStringLiteral("snam"))
+            m_shairportDevice.name = value;
+        else {
+            m_shairportDevice.userAgent = value;
+            appendLog(QStringLiteral("Client identified as User-Agent: %1").arg(value));
+        }
+        if (m_socket == QStringLiteral("shairport"))
+            updateDevice(m_currentDeviceId, m_shairportDevice.name);
+    } else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("pbeg")) {
         const QString connection = QStringLiteral("Accepted Shairport client on socket shairport");
         appendLog(connection);
         parseReceiverLine(connection);
+        updateDevice(m_currentDeviceId, m_shairportDevice.name);
         line = QStringLiteral("Playback started");
     }
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("prsm")) line = QStringLiteral("Playback resumed");
@@ -413,6 +425,9 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
         const QString connection = QStringLiteral("Connection closed for socket shairport");
         appendLog(connection);
         parseReceiverLine(connection);
+        m_shairportDevice = {};
+        m_socket.clear();
+        setCurrentDeviceId({});
         line = QStringLiteral("Playback ended");
     }
     else if (code == QStringLiteral("asfm")) line = QStringLiteral("start audio connection, format %1").arg(value);
@@ -474,18 +489,23 @@ void AppController::updateDevice(const QString &id, const QString &name)
 {
     if (id.isEmpty())
         return;
+    QVariantMap fields{{QStringLiteral("name"), name}, {QStringLiteral("socket"), m_socket}};
+    if (m_socket == QStringLiteral("shairport")) {
+        fields[QStringLiteral("connected")] = true;
+        fields[QStringLiteral("userAgent")] = m_shairportDevice.userAgent;
+    }
     for (QVariant &entry : m_devices) {
         QVariantMap device = entry.toMap();
         if (device.value(QStringLiteral("deviceId")).toString() == id) {
-            device[QStringLiteral("name")] = name;
-            device[QStringLiteral("socket")] = m_socket;
+            device.insert(fields);
             entry = device;
             emit devicesChanged();
             return;
         }
     }
-    m_devices.append(QVariantMap{{QStringLiteral("deviceId"), id}, {QStringLiteral("name"), name},
-                                 {QStringLiteral("socket"), m_socket}, {QStringLiteral("connected"), false}});
+    QVariantMap device{{QStringLiteral("deviceId"), id}, {QStringLiteral("connected"), false}};
+    device.insert(fields);
+    m_devices.append(device);
     emit devicesChanged();
 }
 
@@ -562,6 +582,7 @@ void AppController::loadAlbumArt()
 
 void AppController::resetSession()
 {
+    m_shairportDevice = {};
     if (m_metadataReader) {
         // Keep a reader on the FIFO during shutdown. A final wake-up write
         // can otherwise race the worker's exit and raise SIGPIPE.

@@ -133,6 +133,10 @@ private:
     int m_progressSeconds = 0;
     int m_lengthSeconds = 0;
     QVariantList m_devices;
+    struct {
+        QString name;
+        QString userAgent;
+    } m_shairportDevice;
     QString m_logs;
     QString m_socket;
     QString m_currentDeviceId;
