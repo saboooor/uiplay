@@ -55,6 +55,15 @@ private slots:
         QVERIFY(script("parec", capture + "exec /bin/sleep 10\n"));
         analyzer.start();
         QTRY_VERIFY(analyzer.levels().first().toDouble() > 0.0);
+
+        // Resume without giving the old process time to exit first.
+        changes.clear();
+        analyzer.stop();
+        analyzer.start();
+        QTRY_VERIFY(changes.size() >= 2);
+        QTRY_VERIFY(analyzer.levels().first().toDouble() > 0.0);
+        analyzer.stop();
+        QTRY_COMPARE(analyzer.levels(), QVariantList(12, 0.0));
     }
 };
 

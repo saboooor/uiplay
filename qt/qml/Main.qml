@@ -12,6 +12,9 @@ ApplicationWindow {
     visible: true
     title: qsTr("UiPlay")
     readonly property bool portraitLayout: width < height
+    readonly property bool visualizerActive: visible && visibility !== Window.Minimized
+        && appController.playing && (appController.title !== "" || appController.albumArt !== "")
+    onVisualizerActiveChanged: appController.setVisualizerActive(visualizerActive)
     readonly property real bassLevel: Math.max(
         appController.visualizerLevels[0] || 0,
         appController.visualizerLevels[1] || 0,
@@ -106,6 +109,7 @@ ApplicationWindow {
                         duration: 240000
                         loops: Animation.Infinite
                         running: outerBlurLayer.visible
+                        paused: running && !root.visualizerActive
                     }
                 }
 

@@ -14,7 +14,9 @@ TestCase {
         readonly property string album: "Album"
         readonly property string genre: ""
         readonly property string albumArt: ""
-        readonly property bool playing: true
+        property bool playing: true
+        property bool visualizerActive: false
+        function setVisualizerActive(active) { visualizerActive = active }
         readonly property bool running: true
         readonly property int progressSeconds: 0
         readonly property int lengthSeconds: 60
@@ -28,6 +30,21 @@ TestCase {
     }
 
     Main { id: player }
+
+    function test_visualizer() {
+        appController.title = ""
+        compare(appController.visualizerActive, false)
+        appController.title = "Test track"
+        compare(appController.visualizerActive, true)
+        appController.playing = false
+        compare(appController.visualizerActive, false)
+        appController.playing = true
+        compare(appController.visualizerActive, true)
+        player.hide()
+        compare(appController.visualizerActive, false)
+        player.show()
+        tryCompare(appController, "visualizerActive", true)
+    }
 
     function cleanup() {
         player.devicePanelOpen = false
