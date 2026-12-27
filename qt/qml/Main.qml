@@ -17,6 +17,9 @@ ApplicationWindow {
         appController.visualizerLevels[1] || 0,
         appController.visualizerLevels[2] || 0)
     property bool devicePanelOpen: false
+    readonly property string activeProviderName: appController.activeProvider === "shairport"
+        ? qsTr("Shairport Sync") : qsTr("UxPlay")
+    readonly property bool usingFallback: appController.running && appController.activeProvider !== appController.provider
     onDevicePanelOpenChanged: Qt.callLater(mainPage.revealPanel)
     palette.highlight: appController.accentColor
 
@@ -464,7 +467,11 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true
                         Label {
-                            text: appController.running ? qsTr("Receiver active") : qsTr("Receiver stopped")
+                            objectName: "receiverStatus"
+                            text: !appController.running ? qsTr("Receiver stopped")
+                                  : root.usingFallback ? qsTr("%1 active (fallback)").arg(root.activeProviderName)
+                                                       : qsTr("%1 active").arg(root.activeProviderName)
+                            elide: Text.ElideRight
                             opacity: 0.52
                             font.pixelSize: 11
                             Layout.fillWidth: true
@@ -517,7 +524,11 @@ ApplicationWindow {
                 placeholderText: qsTr("Receiver name")
                 Layout.fillWidth: true
             }
-            Label { text: qsTr("Provider"); Layout.topMargin: 8 }
+            Label {
+                text: root.usingFallback ? qsTr("Provider (currently using %1)").arg(root.activeProviderName)
+                                         : qsTr("Provider")
+                Layout.topMargin: 8
+            }
             ComboBox {
                 id: providerBox
                 model: [qsTr("Shairport Sync (recommended)"), qsTr("UxPlay")]

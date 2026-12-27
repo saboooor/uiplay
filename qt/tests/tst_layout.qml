@@ -21,6 +21,7 @@ TestCase {
         readonly property string progressText: "0:00"
         readonly property string lengthText: "1:00"
         readonly property var visualizerLevels: []
+        property string activeProvider: "shairport"
         readonly property color accentColor: "blue"
         readonly property string receiverName: "UiPlay"
         readonly property string provider: "shairport"
@@ -57,6 +58,11 @@ TestCase {
         tryVerify(() => panel.height > 50 + data.devices * 40)
         tryVerify(() => panel.mapToItem(viewport, 0, 0).y >= 0
                   && panel.mapToItem(viewport, 0, Math.min(panel.height, 50)).y <= viewport.height)
+        const status = findChild(panel, "receiverStatus")
+        compare(status.text, "Shairport Sync active")
+        appController.activeProvider = "uxplay"
+        compare(status.text, "UxPlay active (fallback)")
+        appController.activeProvider = "shairport"
         if (panel.height > viewport.height)
             viewport.contentY = viewport.contentHeight - viewport.height
         tryVerify(() => panel.mapToItem(viewport, 0, panel.height).y <= viewport.height)

@@ -172,6 +172,7 @@ void AppController::startReceiver()
 
     // A previous process may have exited before removing its DACP credentials.
     QFile::remove(configPath(QStringLiteral("uxplay.dacp")));
+    m_activeProvider = selected;
     if (selected == QStringLiteral("shairport")) {
         if (!prepareMetadataPipe())
             return;
