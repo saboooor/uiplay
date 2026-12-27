@@ -19,6 +19,16 @@ cmake --build qt/build
 
 See [`qt/README.md`](qt/README.md) for runtime dependencies and Linux packaging instructions.
 
+## GPUI desktop
+
+Try the [GPUI app](desktop/gpui/README.md) on Linux, Windows or macOS with
+Rust and the platform build dependencies. It uses Luminescent's native GPUI
+components and the same navigation and player layout as the Qwik frontend.
+
+```bash
+cargo run --release --locked --manifest-path desktop/gpui/Cargo.toml
+```
+
 ## Shared receiver
 
 The [Rust core](core/README.md) embeds a classic AirPlay audio receiver with
