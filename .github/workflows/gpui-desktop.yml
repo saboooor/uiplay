@@ -44,3 +44,32 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked
+      - name: Exit with an error when no display is available
+        if: runner.os == 'Linux'
+        run: |
+          unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
+          status=0
+          timeout 15s target/debug/uiplay-gpui 2>startup.log || status=$?
+          cat startup.log
+          test "$status" -eq 1
+          grep -Fq 'No graphical display is available' startup.log
+      - name: Open and close the player
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Start-Process ./target/debug/uiplay-gpui.exe -PassThru -RedirectStandardError startup.log
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(40)
+            do {
+              Start-Sleep -Milliseconds 250
+              $app.Refresh()
+              if ($app.HasExited) { throw "UiPlay exited on startup ($($app.ExitCode))" }
+            } until ($app.MainWindowTitle -eq 'UiPlay' -or [DateTime]::UtcNow -gt $deadline)
+            if ($app.MainWindowTitle -ne 'UiPlay') { throw "Unexpected window '$($app.MainWindowTitle)'" }
+            if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
+              throw 'UiPlay failed to close cleanly'
+            }
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+            Get-Content startup.log
+          }
