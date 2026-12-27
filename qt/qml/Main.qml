@@ -48,6 +48,47 @@ ApplicationWindow {
         }
     }
 
+    readonly property bool shortcutsEnabled: !settingsDialog.visible && !terminalDialog.visible
+    Shortcut {
+        id: settingsShortcut
+        sequence: "Ctrl+,"
+        enabled: root.shortcutsEnabled
+        autoRepeat: false
+        onActivated: settingsDialog.open()
+    }
+    Shortcut {
+        id: terminalShortcut
+        sequence: "Ctrl+Shift+T"
+        enabled: root.shortcutsEnabled
+        autoRepeat: false
+        onActivated: terminalDialog.open()
+    }
+
+    component PlaybackButton: ToolButton {
+        id: button
+        required property string command
+        required property string keySequence
+        icon.width: 28
+        icon.height: 28
+        implicitWidth: 54
+        implicitHeight: 54
+        display: AbstractButton.IconOnly
+        onClicked: appController.playbackControl(command)
+        ToolTip.text: qsTr("%1 (%2)").arg(text).arg(shortcut.nativeText)
+        ToolTip.visible: hovered
+
+        Shortcut {
+            id: shortcut
+            sequence: button.keySequence
+            autoRepeat: false
+            // Space belongs to a control reached by keyboard navigation.
+            enabled: root.shortcutsEnabled && button.visible && appController.running
+                     && !(button.keySequence === "Space" && root.activeFocusControl
+                          && root.activeFocusControl.visualFocus)
+            onActivated: appController.playbackControl(button.command)
+        }
+    }
+
     background: Item {
         clip: true
 
@@ -283,41 +324,28 @@ ApplicationWindow {
                     }
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
-                        ToolButton {
+                        PlaybackButton {
                             icon.name: "media-skip-backward"
-                            icon.width: 28
-                            icon.height: 28
-                            implicitWidth: 54
-                            implicitHeight: 54
                             text: qsTr("Previous")
-                            display: AbstractButton.IconOnly
-                            onClicked: appController.playbackControl("previous")
-                            ToolTip.text: text
-                            ToolTip.visible: hovered
+                            command: "previous"
+                            keySequence: "Ctrl+Left"
                         }
-                        ToolButton {
+                        PlaybackButton {
                             icon.name: appController.playing ? "media-playback-pause" : "media-playback-start"
                             icon.width: 34
                             icon.height: 34
                             implicitWidth: 64
                             implicitHeight: 64
                             text: appController.playing ? qsTr("Pause") : qsTr("Play")
-                            display: AbstractButton.IconOnly
-                            onClicked: appController.playbackControl("playpause")
-                            ToolTip.text: text
-                            ToolTip.visible: hovered
+                            command: "playpause"
+                            keySequence: "Space"
                         }
-                        ToolButton {
+                        PlaybackButton {
+                            objectName: "nextTrack"
                             icon.name: "media-skip-forward"
-                            icon.width: 28
-                            icon.height: 28
-                            implicitWidth: 54
-                            implicitHeight: 54
                             text: qsTr("Next")
-                            display: AbstractButton.IconOnly
-                            onClicked: appController.playbackControl("next")
-                            ToolTip.text: text
-                            ToolTip.visible: hovered
+                            command: "next"
+                            keySequence: "Ctrl+Right"
                         }
                     }
                     Label {
@@ -474,7 +502,7 @@ ApplicationWindow {
                             text: qsTr("Terminal")
                             display: AbstractButton.IconOnly
                             onClicked: terminalDialog.open()
-                            ToolTip.text: text
+                            ToolTip.text: qsTr("%1 (%2)").arg(text).arg(terminalShortcut.nativeText)
                             ToolTip.visible: hovered
                         }
                         ToolButton {
@@ -482,7 +510,7 @@ ApplicationWindow {
                             text: qsTr("Settings")
                             display: AbstractButton.IconOnly
                             onClicked: settingsDialog.open()
-                            ToolTip.text: text
+                            ToolTip.text: qsTr("%1 (%2)").arg(text).arg(settingsShortcut.nativeText)
                             ToolTip.visible: hovered
                         }
                     }
