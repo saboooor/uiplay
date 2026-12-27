@@ -12,6 +12,35 @@ pub struct Settings {
     pub device_id: String,
     pub artwork: bool,
     pub volume: u8,
+    pub tint: Tint,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Background {
+    Custom,
+    Off,
+    #[default]
+    #[serde(other)]
+    Artwork,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tint {
+    pub background: Background,
+    pub color: u32,
+    pub strength: u8,
+}
+
+impl Default for Tint {
+    fn default() -> Self {
+        Self {
+            background: Background::Artwork,
+            color: 0x45285e,
+            strength: 70,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -21,6 +50,7 @@ impl Default for Settings {
             device_id: String::new(),
             artwork: true,
             volume: 100,
+            tint: Tint::default(),
         }
     }
 }
@@ -38,6 +68,10 @@ impl Settings {
         };
         let mut settings: Self = serde_json::from_slice(&data)?;
         settings.volume = settings.volume.min(100);
+        settings.tint.strength = settings.tint.strength.min(100);
+        if settings.tint.color > 0xffffff {
+            settings.tint.color = Tint::default().color;
+        }
         if !valid_name(&settings.name) {
             settings.name = Self::default().name;
         }
@@ -71,10 +105,29 @@ mod tests {
         settings.save(&path).unwrap();
         settings.name = "Atelier 🎧".into();
         settings.volume = 46;
+        settings.tint = Tint {
+            background: Background::Custom,
+            color: 0x0088ff,
+            strength: 58,
+        };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path).unwrap(), settings);
         fs::write(&path, r#"{"name":" ", "volume":200}"#).unwrap();
         assert_eq!(Settings::load(&path).unwrap(), Settings::default());
+        fs::write(
+            &path,
+            r#"{"name":"Studio","tint":{"background":"unknown","color":16777216,"strength":240}}"#,
+        )
+        .unwrap();
+        let loaded = Settings::load(&path).unwrap();
+        assert_eq!(loaded.name, "Studio");
+        assert_eq!(
+            loaded.tint,
+            Tint {
+                strength: 100,
+                ..Tint::default()
+            }
+        );
         fs::write(&path, "{").unwrap();
         assert!(Settings::load(&path).is_err());
         assert!(!valid_name(&"🎧".repeat(13)));
