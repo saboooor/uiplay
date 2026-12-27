@@ -11,16 +11,6 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Concurrent Gui ShaderTools Widgets Quick Qml QuickControls2 Network DBus)
 qt_standard_project_setup(REQUIRES 6.5)
 
-if(BUILD_TESTING)
-    enable_testing()
-    find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
-    qt_add_executable(tst_audioanalyzer tests/tst_audioanalyzer.cpp src/audioanalyzer.cpp)
-    target_include_directories(tst_audioanalyzer PRIVATE src)
-    target_link_libraries(tst_audioanalyzer PRIVATE Qt6::Test Qt6::Concurrent)
-    add_test(NAME audioanalyzer COMMAND tst_audioanalyzer)
-    set_tests_properties(audioanalyzer PROPERTIES TIMEOUT 15)
-endif()
-
 qt_add_executable(uiplay-qt
     src/main.cpp
     src/appcontroller.cpp
@@ -57,11 +47,41 @@ target_compile_definitions(uiplay-qt PRIVATE UIPLAY_VERSION="${UIPLAY_VERSION}")
 if(BUILD_TESTING)
     enable_testing()
     find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
+
+    qt_add_executable(tst_audioanalyzer tests/tst_audioanalyzer.cpp src/audioanalyzer.cpp)
+    target_include_directories(tst_audioanalyzer PRIVATE src)
+    target_link_libraries(tst_audioanalyzer PRIVATE Qt6::Test Qt6::Concurrent)
+    add_test(NAME audioanalyzer COMMAND tst_audioanalyzer)
+    set_tests_properties(audioanalyzer PROPERTIES TIMEOUT 15)
+
     qt_add_executable(tst_metadatareader tests/tst_metadatareader.cpp src/metadatareader.cpp)
     target_include_directories(tst_metadatareader PRIVATE src)
     target_link_libraries(tst_metadatareader PRIVATE Qt6::Test)
     add_test(NAME metadatareader COMMAND tst_metadatareader)
     set_tests_properties(metadatareader PROPERTIES TIMEOUT 15)
+
+    if(TARGET Qt6::qmltestrunner AND NOT CMAKE_CROSSCOMPILING)
+        add_test(NAME player-layout COMMAND Qt6::qmltestrunner -input "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        set_tests_properties(player-layout PROPERTIES TIMEOUT 45
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
+    endif()
+
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+        find_program(BASH_EXECUTABLE bash)
+        find_program(DBUS_RUN_SESSION dbus-run-session)
+        find_program(BUSCTL_EXECUTABLE busctl)
+        find_program(STDBUF_EXECUTABLE stdbuf)
+        if(BASH_EXECUTABLE AND DBUS_RUN_SESSION AND BUSCTL_EXECUTABLE AND STDBUF_EXECUTABLE)
+            foreach(test IN ITEMS playback-control playback-progress receiver-exit)
+                add_test(NAME ${test} COMMAND "${BASH_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/${test}.sh" "$<TARGET_FILE:uiplay-qt>")
+                set_tests_properties(${test} PROPERTIES TIMEOUT 45
+                    ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Basic;QT_QPA_PLATFORMTHEME=")
+            endforeach()
+        else()
+            message(STATUS "Skipping receiver tests (need bash, dbus-run-session, busctl and stdbuf)")
+        endif()
+    endif()
 endif()
 
 install(TARGETS uiplay-qt
