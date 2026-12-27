@@ -24,6 +24,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y
           ninja-build libgl1-mesa-dev libfuse2 file patchelf
           libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0
+          xvfb xauth libglib2.0-bin
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
@@ -35,14 +36,20 @@ jobs:
       - name: Build AppImage
         run: bash qt/packaging/build-appimage.sh
       - name: Smoke-test AppImage
+        shell: xvfb-run -a dbus-run-session -- bash -eu {0}
         run: |
-          set +e
-          QT_QPA_PLATFORM=offscreen APPIMAGE_EXTRACT_AND_RUN=1 \
-            timeout --signal=KILL 8s \
-            "qt/build-appimage/UiPlay-${UIPLAY_VERSION}-x86_64.AppImage"
-          status=$?
-          set -e
-          test "$status" -eq 124 -o "$status" -eq 137
+          # Exercise the bundled X11 plugin without the build SDK's Qt paths.
+          unset LD_LIBRARY_PATH QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH
+          QT_QPA_PLATFORM=xcb APPIMAGE_EXTRACT_AND_RUN=1 \
+            timeout --kill-after=5s 30s "qt/build-appimage/UiPlay-${UIPLAY_VERSION}-x86_64.AppImage" &
+          app=$!
+          trap 'kill "$app" 2>/dev/null || true' EXIT
+          service=org.mpris.MediaPlayer2.UiPlay
+          gdbus wait --session --timeout 15 "$service"
+          gdbus call --session --dest "$service" --object-path /org/mpris/MediaPlayer2 \
+            --method org.mpris.MediaPlayer2.Quit
+          wait "$app"
+          trap - EXIT
       - name: Upload AppImage
         uses: actions/upload-artifact@v4
         with:
