@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import worker from '../src';
 
-async function upload(body?: string) {
+async function upload(body?: string | Uint8Array<ArrayBuffer>) {
   const put = vi.fn().mockResolvedValue({});
   const env = {
     APP_SECRET: 'test-client',
@@ -66,4 +66,17 @@ it('returns a public URL after writing the complete artwork', async () => {
   expect(url.origin).toBe(env.R2_URL);
   expect(url.pathname).toBe('/artworks/test/albumart.png');
   expect(url.searchParams.get('t')).toBeTruthy();
+});
+
+it('stores JPEG covers with their actual media type even for older clients', async () => {
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
+  const { request, env, put } = await upload(jpeg);
+  request.headers.set('Content-Type', 'image/png');
+  const response = await worker.fetch(request, env);
+  expect(response.status).toBe(200);
+  expect(put).toHaveBeenCalledWith(
+    'artworks/test/albumart.png',
+    jpeg.buffer,
+    { httpMetadata: { contentType: 'image/jpeg' } }
+  );
 });
