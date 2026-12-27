@@ -112,6 +112,7 @@ private:
     void handleDbusReply(const PlaybackRequest &request, bool legacy, const QDBusMessage &reply);
     void sanitizeAppImageEnvironment();
     void resetSession();
+    void clearPlayback();
     bool executableAvailable(const QString &name) const;
     bool prepareMetadataPipe();
     QString writeSettings(const QString &name, const QString &provider);

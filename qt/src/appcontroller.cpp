@@ -217,8 +217,6 @@ void AppController::startReceiver()
     }
 
     appendLog(QStringLiteral("Starting %1 receiver…").arg(selected));
-    ++m_receiverSession;
-    m_requestedPlaying.reset();
     m_receiver.start();
     if (!m_receiver.waitForStarted(3000)) {
         appendLog(QStringLiteral("Failed to start receiver: %1").arg(m_receiver.errorString()));
@@ -352,7 +350,7 @@ void AppController::parseReceiverLine(const QString &line)
     } else if ((match = capture("connection request from (.*) with deviceID = (.*)")).hasMatch()) {
         setCurrentDeviceId(match.captured(2));
         updateDevice(m_currentDeviceId, match.captured(1));
-    } else if ((match = capture("Accepted (.*) client on socket (.*)")).hasMatch()) {
+    } else if ((match = capture("Accepted (.*) client on socket ([^, ]+)")).hasMatch()) {
         m_socket = match.captured(2);
     } else if ((match = capture("Client identified as User-Agent: (.*)")).hasMatch()) {
         for (QVariant &entry : m_devices) {
@@ -373,14 +371,26 @@ void AppController::parseReceiverLine(const QString &line)
             }
         }
         emit devicesChanged();
-    } else if ((match = capture("Connection closed for socket (.*)")).hasMatch()) {
+    } else if ((match = capture("Connection closed (?:on|for) socket (\\S+)$")).hasMatch()) {
+        const QString socket = match.captured(1);
+        // Shairport has one playing stream. Its device name can arrive before
+        // the device ID, so the stream may have no entry in the device list.
+        const bool shairport = socket == QStringLiteral("shairport");
+        bool active = shairport;
         for (QVariant &entry : m_devices) {
             QVariantMap device = entry.toMap();
-            if (device.value(QStringLiteral("socket")).toString() == match.captured(1)) {
+            const bool current = device.value(QStringLiteral("deviceId")).toString() == m_currentDeviceId;
+            if (shairport ? current : device.value(QStringLiteral("socket")).toString() == socket) {
                 device[QStringLiteral("connected")] = false;
+                device.remove(QStringLiteral("socket"));
                 entry = device;
+                active = active || current;
             }
         }
+        if (socket == m_socket)
+            m_socket.clear();
+        if (active)
+            clearPlayback();
         emit devicesChanged();
     } else if (line.contains(QStringLiteral("coverart size"))) {
         loadAlbumArt();
@@ -571,18 +581,8 @@ void AppController::resetSession()
         delete m_metadataReader;
         m_metadataReader = nullptr;
     }
-    QFile::remove(configPath(QStringLiteral("uxplay.dacp")));
     m_stdoutBuffer.clear();
-    for (QNetworkAccessManager *manager : {&m_network, &m_dacpNetwork}) {
-        for (QNetworkReply *reply : manager->findChildren<QNetworkReply *>()) {
-            // An old control failure must not trigger a fallback on a new receiver.
-            disconnect(reply, nullptr, this, nullptr);
-            reply->abort();
-            reply->deleteLater();
-        }
-    }
-    m_authToken.clear();
-    m_lastArtHash.clear();
+    m_socket.clear();
     for (QVariant &entry : m_devices) {
         QVariantMap device = entry.toMap();
         device[QStringLiteral("connected")] = false;
@@ -591,6 +591,24 @@ void AppController::resetSession()
     }
     if (!m_devices.isEmpty())
         emit devicesChanged();
+    clearPlayback();
+}
+
+void AppController::clearPlayback()
+{
+    // A client can disconnect and reconnect while the same receiver runs.
+    // Invalidate pending controls even if the next device ID is identical.
+    ++m_receiverSession;
+    m_requestedPlaying.reset();
+    QFile::remove(configPath(QStringLiteral("uxplay.dacp")));
+    for (QNetworkAccessManager *manager : {&m_network, &m_dacpNetwork}) {
+        for (QNetworkReply *reply : manager->findChildren<QNetworkReply *>()) {
+            // An old control failure must not trigger a fallback on a new receiver.
+            disconnect(reply, nullptr, this, nullptr);
+            reply->abort();
+            reply->deleteLater();
+        }
+    }
     const QColor highlight = QGuiApplication::palette().highlight().color();
     if (highlight != m_accentColor) {
         m_accentColor = highlight;
@@ -599,7 +617,7 @@ void AppController::resetSession()
     m_title.clear(); m_artist.clear(); m_album.clear(); m_genre.clear(); m_albumArt.clear();
     m_remoteAlbumArt.clear();
     setCurrentDeviceId({});
-    m_progressSeconds = 0; m_lengthSeconds = 0; m_socket.clear();
+    m_progressSeconds = 0; m_lengthSeconds = 0;
     m_clientIp.clear(); m_dacpPort = 0; m_activeRemote.clear();
     m_playing = true;
     m_progressStatusTimer.stop();
