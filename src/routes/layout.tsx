@@ -114,49 +114,38 @@ export default component$(() => {
     });
   });
 
+  const artwork = UiPlayStore.NowPlaying?.AlbumArt;
   return (
     <>
       <Nav />
 
       <div
+        aria-hidden="true"
         class={{
-          'rounded-lum-2 fixed inset-0 -z-10 h-full w-full blur-[5vmax] saturate-200 transition-opacity duration-10000': true,
-          'opacity-0': !UiPlayStore.NowPlaying?.AlbumArt,
-          'opacity-20': UiPlayStore.NowPlaying?.AlbumArt,
+          'rounded-lum-2 fixed inset-0 -z-10 h-full w-full motion-safe:transition-opacity motion-safe:duration-10000': true,
+          'opacity-0': !artwork,
+          'opacity-20 blur-[5vmax] saturate-200': !!artwork,
         }}
       >
-        <img
-          class="animate-spin-cc anim-duration-40000 absolute top-0 right-0 h-[50vmax] w-[50vmax] -translate-x-1/3 -translate-y-1/3 scale-150 rounded-xl object-cover"
-          src={UiPlayStore?.NowPlaying?.AlbumArt}
-          alt={UiPlayStore?.NowPlaying?.Album}
-
-          width={1024}
-          height={1024}
-        />
-        <img
-          class="anim-duration-40000 absolute top-0 left-0 h-[50vmax] w-[50vmax] translate-x-1/3 translate-y-1/3 scale-150 animate-spin rounded-xl object-cover"
-          src={UiPlayStore?.NowPlaying?.AlbumArt}
-          alt={UiPlayStore?.NowPlaying?.Album}
-
-          width={1024}
-          height={1024}
-        />
-        <img
-          class="animate-spin-cc anim-duration-40000 absolute bottom-0 left-0 h-[50vmax] w-[50vmax] -translate-x-1/3 -translate-y-1/3 scale-150 rounded-xl object-cover"
-          src={UiPlayStore?.NowPlaying?.AlbumArt}
-          alt={UiPlayStore?.NowPlaying?.Album}
-
-          width={1024}
-          height={1024}
-        />
-        <img
-          class="anim-duration-40000 absolute right-0 bottom-0 h-[50vmax] w-[50vmax] translate-x-1/3 translate-y-1/3 scale-150 animate-spin rounded-xl object-cover"
-          src={UiPlayStore?.NowPlaying?.AlbumArt}
-          alt={UiPlayStore?.NowPlaying?.Album}
-
-          width={1024}
-          height={1024}
-        />
+        {artwork &&
+          [
+            'top-0 right-0 -translate-x-1/3 -translate-y-1/3',
+            'top-0 left-0 translate-x-1/3 translate-y-1/3',
+            'bottom-0 left-0 -translate-x-1/3 -translate-y-1/3',
+            'right-0 bottom-0 translate-x-1/3 translate-y-1/3',
+          ].map((position) => (
+            <img
+              key={position}
+              class={[
+                'motion-safe:anim-duration-40000 motion-safe:odd:direction-reverse absolute h-[50vmax] w-[50vmax] scale-150 rounded-xl object-cover motion-safe:animate-spin',
+                position,
+              ]}
+              src={artwork}
+              alt="Album Art"
+              width={1024}
+              height={1024}
+            />
+          ))}
       </div>
 
       <main class="flex min-h-screen flex-col justify-center px-16 lg:mx-[10vw]">
