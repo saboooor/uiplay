@@ -29,6 +29,8 @@ TestCase {
 
     Main { id: player }
     function test_miniPlayer() {
+        player.requestActivate()
+        tryCompare(player, "active", true)
         const controls = findChild(player, "playbackButtons")
         const full = controls.parent
         player.width = 730
@@ -48,6 +50,8 @@ TestCase {
         appController.title = ""
         tryCompare(controls, "visible", false)
         compare(title.text, appController.receiverName)
+        keyClick(Qt.Key_Space)
+        compare(player.compact, true)
         verify(waitForPolish(player))
         mouseClick(expand)
         tryCompare(player, "compact", false)

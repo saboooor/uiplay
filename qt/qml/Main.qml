@@ -16,6 +16,11 @@ ApplicationWindow {
     property int fullVisibility: Window.Windowed
     readonly property bool dialogOpen: settingsDialog.visible || terminalDialog.visible
     onDialogOpenChanged: if (dialogOpen && compact) toggleMiniPlayer()
+    onCompactChanged: {
+        // Space must not activate the button in the view we just hid.
+        if (!dialogOpen)
+            (compact ? miniPlayer : mainPage).forceActiveFocus()
+    }
     onVisibilityChanged: {
         if (visibility === Window.Maximized || visibility === Window.FullScreen)
             compact = false
@@ -48,8 +53,6 @@ ApplicationWindow {
     }
 
     function toggleMiniPlayer() {
-        if (!dialogOpen)
-            contentItem.forceActiveFocus()
         if (compact) {
             compact = false
             width = fullSize.width
