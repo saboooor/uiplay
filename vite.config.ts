@@ -32,9 +32,6 @@ export default defineConfig({
   staged: {
     "*": "vp check --fix",
   },
-  build: {
-    minify: false,
-  },
   lint,
   fmt,
   resolve: {
