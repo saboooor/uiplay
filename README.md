@@ -7,6 +7,12 @@ UiPlay is a Qt 6 desktop app for AirPlay audio with Discord Rich Presence and MP
 <img height="600" alt="image" src="https://raw.githubusercontent.com/saboooor/uiplay/refs/heads/master/screenshots/app.png" />
 <img height="300" alt="image" src="https://raw.githubusercontent.com/saboooor/uiplay/refs/heads/master/screenshots/activity.png" />
 
+## Windows
+
+The [Windows 11 app](desktop/windows/README.md) uses WinUI 3, WASAPI and
+Windows media controls. Build a self-contained app for x64 or ARM64 with
+the .NET SDK and Rust.
+
 ## Building the desktop app
 
 Install Qt 6.5 or newer with Qt Quick and Shader Tools, CMake, and a C++20 compiler. Run these commands from the repository root.
