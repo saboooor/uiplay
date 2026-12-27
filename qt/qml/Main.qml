@@ -493,6 +493,7 @@ ApplicationWindow {
 
     Dialog {
         id: settingsDialog
+        objectName: "receiverSettings"
         title: qsTr("Settings")
         anchors.centerIn: parent
         width: Math.min(520, root.width - 48)
@@ -501,6 +502,7 @@ ApplicationWindow {
         onAboutToShow: {
             receiverNameField.text = appController.receiverName
             providerBox.currentIndex = appController.provider === "shairport" ? 0 : 1
+            sharingBox.checked = appController.sharingEnabled
             settingsError.text = ""
         }
         background: Rectangle {
@@ -523,6 +525,12 @@ ApplicationWindow {
                 model: [qsTr("Shairport Sync (recommended)"), qsTr("UxPlay")]
                 Layout.fillWidth: true
             }
+            CheckBox {
+                id: sharingBox
+                objectName: "shareActivity"
+                text: qsTr("Share listening activity on Discord and upload cover art")
+                Layout.fillWidth: true
+            }
             Label {
                 id: settingsError
                 visible: text !== ""
@@ -530,15 +538,18 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
+        }
+        footer: DialogButtonBox {
             Button {
+                objectName: "saveSettings"
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
                 text: qsTr("Save and restart receiver")
                 icon.name: "document-save"
                 enabled: receiverNameField.text.trim() !== ""
-                Layout.alignment: Qt.AlignRight
-                Layout.topMargin: 12
                 onClicked: {
                     settingsError.text = appController.applySettings(
-                        receiverNameField.text, providerBox.currentIndex === 0 ? "shairport" : "uxplay")
+                        receiverNameField.text, providerBox.currentIndex === 0 ? "shairport" : "uxplay",
+                        sharingBox.checked)
                     if (settingsError.text === "")
                         settingsDialog.close()
                 }

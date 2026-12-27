@@ -21,6 +21,7 @@ class AppController final : public QObject
     Q_OBJECT
     Q_PROPERTY(QString receiverName READ receiverName WRITE setReceiverName NOTIFY settingsChanged)
     Q_PROPERTY(QString provider READ provider WRITE setProvider NOTIFY settingsChanged)
+    Q_PROPERTY(bool sharingEnabled READ sharingEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QString title READ title NOTIFY nowPlayingChanged)
     Q_PROPERTY(QString artist READ artist NOTIFY nowPlayingChanged)
     Q_PROPERTY(QString album READ album NOTIFY nowPlayingChanged)
@@ -43,6 +44,7 @@ public:
 
     QString receiverName() const { return m_receiverName; }
     QString provider() const { return m_provider; }
+    bool sharingEnabled() const { return m_discord != nullptr; }
     QString title() const { return m_title; }
     QString artist() const { return m_artist; }
     QString album() const { return m_album; }
@@ -65,6 +67,7 @@ public:
 
     Q_INVOKABLE void saveSettings();
     Q_INVOKABLE QString applySettings(const QString &name, const QString &provider);
+    Q_INVOKABLE QString applySettings(const QString &name, const QString &provider, bool share);
     Q_INVOKABLE void startReceiver();
     Q_INVOKABLE void restartReceiver();
     Q_INVOKABLE void stopReceiver();
@@ -94,6 +97,7 @@ private:
     void updateDevice(const QString &id, const QString &name);
     void loadAlbumArt();
     void uploadAlbumArt(const QByteArray &data);
+    void cancelArtUpload();
     QString appSecret() const;
     struct PlaybackRequest {
         QString command;
@@ -115,6 +119,7 @@ private:
     bool executableAvailable(const QString &name) const;
     bool prepareMetadataPipe();
     QString writeSettings(const QString &name, const QString &provider);
+    QString writeSettings(const QString &name, const QString &provider, bool share);
     QString configPath(const QString &file = {}) const;
     void setPlaying(bool playing);
     void setProgress(int position, int length);
