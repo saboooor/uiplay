@@ -1,0 +1,32 @@
+[package]
+name = "uiplay-gpui"
+description = "Cross-platform UiPlay desktop receiver"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Keep desktop GUI dependencies out of Android and the native desktop builds.
+[workspace]
+
+[dependencies]
+anyhow = "1"
+async-channel = "2"
+directories = "6"
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["x11", "wayland", "font-kit"] }
+image = { version = "0.25", default-features = false, features = [
+  "jpeg",
+  "png",
+] }
+luminescent-ui-gpui = { git = "https://github.com/LuminescentDev/ui.git", rev = "32d048fdffb5360e0f4efe7b819fe4c0bb15f413" }
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uiplay-core = { path = "../../core" }
+tempfile = "3"
+
+[dev-dependencies]
+gpui = { version = "0.3", features = ["test-support"] }
+
+[profile.dev]
+debug = 0
