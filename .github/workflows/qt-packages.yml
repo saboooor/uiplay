@@ -79,12 +79,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Flatpak tooling
         run: sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder
-      - name: Install KDE runtime
-        run: |
-          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          sudo flatpak install -y flathub org.kde.Platform//6.8 org.kde.Sdk//6.8
+      - name: Configure Flathub
+        run: flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
       - name: Build Flatpak repository
-        run: flatpak-builder --force-clean --repo=qt/flatpak-repo qt/flatpak-build qt/packaging/ca.saboor.uiplay.yml
+        run: >-
+          flatpak-builder --user --install-deps-from=flathub --assumeyes
+          --force-clean --repo=qt/flatpak-repo qt/flatpak-build qt/packaging/ca.saboor.uiplay.yml
       - name: Create Flatpak bundle
         run: flatpak build-bundle qt/flatpak-repo "qt/UiPlay-${UIPLAY_VERSION}-x86_64.flatpak" ca.saboor.uiplay
       - name: Upload Flatpak bundle
