@@ -41,6 +41,7 @@ public:
     explicit AppController(QObject *parent = nullptr);
     ~AppController() override;
 
+    static QString configDirectory();
     QString receiverName() const { return m_receiverName; }
     QString provider() const { return m_provider; }
     QString title() const { return m_title; }

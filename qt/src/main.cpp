@@ -1,7 +1,9 @@
 #include "appcontroller.h"
+#include "mprisservice.h"
 
 #include <QApplication>
 #include <QLibraryInfo>
+#include <QLockFile>
 #include <QQuickStyle>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -30,6 +32,20 @@ int main(int argc, char *argv[])
     QApplication::setApplicationName(QStringLiteral("UiPlay"));
     QApplication::setOrganizationName(QStringLiteral("Luminescent"));
     QApplication::setApplicationVersion(QStringLiteral(UIPLAY_VERSION));
+
+    // Two receivers would read the same FIFO and overwrite each other's DACP credentials.
+    const QDir directory(AppController::configDirectory());
+    directory.mkpath(QStringLiteral("."));
+    QLockFile lock(directory.filePath(QStringLiteral("receiver.lock")));
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock()) {
+        if (lock.error() == QLockFile::LockFailedError) {
+            MprisService::raiseExistingPlayer();
+            return 0;
+        }
+        qWarning("Cannot lock the UiPlay configuration directory.");
+    }
+
     if (!QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
             QStringLiteral("ca.saboor.uiplay.desktop")).isEmpty())
         QApplication::setDesktopFileName(QStringLiteral("ca.saboor.uiplay"));
