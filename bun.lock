@@ -6,8 +6,8 @@
       "name": "uiplay",
       "devDependencies": {
         "@anuragroy/tailwindcss-animate": "^1.0.6",
-        "@luminescent/ui": "^7.2.2",
-        "@luminescent/ui-qwik": "^7.0.0-3",
+        "@luminescent/ui": "^7.2.3",
+        "@luminescent/ui-qwik": "^7.1.0",
         "@qwik.dev/core": "2.0.0-rc.6",
         "@qwik.dev/router": "2.0.0-rc.6",
         "@tailwindcss/vite": "^4.3.3",
@@ -107,9 +107,9 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@luminescent/ui": ["@luminescent/ui@7.2.2", "", {}, "sha512-QAtQgtz/Of38mBAWt6pr0hK030Y8fjxFCTyktQgA4lmbDawkMFVNUZ/AmI0d2KhNMXUYt2b3XnCkH8cfiTUjfg=="],
+    "@luminescent/ui": ["@luminescent/ui@7.2.3", "", {}, "sha512-MWAWmqZXjsOQeC7vwvnJtFc+WvWzPi33m+8alrM5qaZERbtQwwMFSS7HTUPAn7hvOiKgXzrqJNIQr6plUvP6LQ=="],
 
-    "@luminescent/ui-qwik": ["@luminescent/ui-qwik@7.0.0-3", "", { "peerDependencies": { "@luminescent/ui": "6.8.3-1" } }, "sha512-n6wG2bSSfAPiqipSBY5+BXzEzBHekWjHwF9HiabOKbgb/VcJwYeEtK1e5WPVqxw3dtuf48dXCQxWikfAnNdBWQ=="],
+    "@luminescent/ui-qwik": ["@luminescent/ui-qwik@7.1.0", "", { "peerDependencies": { "@luminescent/ui": "7.2.3", "@qwik.dev/core": "^2.0.0-rc.6" } }, "sha512-Q+H9++UTrtBJievQxFBjv9TiQFzq2/ZTmNC6Zeae7NMn/WCPb2F/F8SQr+es6RgUUdvkvH2cD9/wPpru3/s+Ag=="],
 
     "@mdx-js/mdx": ["@mdx-js/mdx@3.1.1", "", { "dependencies": { "@types/estree": "1.0.8", "@types/estree-jsx": "1.0.5", "@types/hast": "3.0.4", "@types/mdx": "2.0.13", "acorn": "8.15.0", "collapse-white-space": "2.1.0", "devlop": "1.1.0", "estree-util-is-identifier-name": "3.0.0", "estree-util-scope": "1.0.0", "estree-walker": "3.0.3", "hast-util-to-jsx-runtime": "2.3.6", "markdown-extensions": "2.0.0", "recma-build-jsx": "1.0.0", "recma-jsx": "1.0.0", "recma-stringify": "1.0.0", "rehype-recma": "1.0.0", "remark-mdx": "3.1.0", "remark-parse": "11.0.0", "remark-rehype": "11.1.2", "source-map": "0.7.6", "unified": "11.0.5", "unist-util-position-from-estree": "2.0.0", "unist-util-stringify-position": "4.0.0", "unist-util-visit": "5.0.0", "vfile": "6.0.3" } }, "sha512-f6ZO2ifpwAQIpzGWaBQT2TXxPv6z3RBzQKpVftEWN78Vl/YweF1uwussDx8ECAXVtr3Rs89fKyG9YlzUs9DyGQ=="],
 
