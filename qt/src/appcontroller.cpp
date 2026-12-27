@@ -316,20 +316,25 @@ void AppController::parseReceiverLine(const QString &line)
             it = expressions.insert(key, QRegularExpression(key));
         return it->match(line);
     };
-    auto readField = [&line](const QString &prefix, QString &field) {
+    auto readField = [this, &line](const QString &prefix, QString &field) {
         if (!line.startsWith(prefix))
             return false;
-        field = line.sliced(prefix.size());
+        const QStringView value = QStringView(line).sliced(prefix.size());
+        if (field != value) {
+            field = value.toString();
+            emit nowPlayingChanged();
+        }
         return true;
     };
 
-    QRegularExpressionMatch match;
     if (readField(QStringLiteral("Title: "), m_title)
         || readField(QStringLiteral("Artist: "), m_artist)
         || readField(QStringLiteral("Album: "), m_album)
         || readField(QStringLiteral("Genre: "), m_genre))
-        emit nowPlayingChanged();
-    else if ((match = capture("audio progress \\(min:sec\\):\\s*(\\d+:\\d+);\\s*remaining:\\s*(\\d+:\\d+);\\s*track length\\s*(\\d+:\\d+)")).hasMatch()) {
+        return;
+
+    QRegularExpressionMatch match;
+    if ((match = capture("audio progress \\(min:sec\\):\\s*(\\d+:\\d+);\\s*remaining:\\s*(\\d+:\\d+);\\s*track length\\s*(\\d+:\\d+)")).hasMatch()) {
         const int position = parseTime(match.captured(1));
         const int remaining = parseTime(match.captured(2));
         const int length = parseTime(match.captured(3));
