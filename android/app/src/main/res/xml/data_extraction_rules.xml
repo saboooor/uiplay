@@ -1,0 +1,9 @@
+<data-extraction-rules>
+    <!-- Keep the receiver ID unique to each installation. -->
+    <cloud-backup>
+        <exclude domain="sharedpref" path="receiver.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="receiver.xml" />
+    </device-transfer>
+</data-extraction-rules>
