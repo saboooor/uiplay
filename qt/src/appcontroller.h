@@ -89,7 +89,7 @@ private slots:
 
 private:
     void appendLog(const QString &line);
-    void parseReceiverLine(const QString &line);
+    void parseReceiverLine(QString line);
     void setCurrentDeviceId(const QString &id);
     void updateDevice(const QString &id, const QString &name);
     void loadAlbumArt();

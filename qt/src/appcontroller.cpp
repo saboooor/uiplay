@@ -305,8 +305,13 @@ void AppController::appendLog(const QString &line)
     emit logsChanged();
 }
 
-void AppController::parseReceiverLine(const QString &line)
+void AppController::parseReceiverLine(QString line)
 {
+    // Trimming stdout turns an empty "Artist: " into "Artist:". Restore the
+    // separator for bare tags without changing values that end in a colon.
+    if (line.endsWith(QLatin1Char(':')) && !line.contains(QLatin1Char(' ')))
+        line += QLatin1Char(' ');
+
     auto capture = [&line](const char *pattern) {
         // Only the fixed expressions below are cached, never receiver input.
         static thread_local QHash<QString, QRegularExpression> expressions;

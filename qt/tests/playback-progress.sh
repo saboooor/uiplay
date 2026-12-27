@@ -39,6 +39,14 @@ progress() {
 }
 
 echo 'Title: Test track' >&3
+expect_property PlaybackStatus 's "Playing"'
+# UxPlay can explicitly clear a tag without disconnecting the sender.
+printf 'Title:   \r\n' >&3
+expect_property PlaybackStatus 's "Stopped"'
+expect_property CanPlay 'b false'
+echo 'Title: Test track' >&3
+expect_property CanPlay 'b true'
+
 progress 0:01
 expect_property Position 'x 1000000'
 expect_property PlaybackStatus 's "Playing"'
