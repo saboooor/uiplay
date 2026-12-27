@@ -22,7 +22,7 @@ ApplicationWindow {
             (compact ? miniPlayer : mainPage).forceActiveFocus()
     }
     onVisibilityChanged: {
-        if (visibility === Window.Maximized || visibility === Window.FullScreen)
+        if (root.visibility === Window.Maximized || root.visibility === Window.FullScreen)
             compact = false
     }
 
