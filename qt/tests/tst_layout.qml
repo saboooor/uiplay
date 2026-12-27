@@ -27,6 +27,31 @@ TestCase {
         readonly property string logs: ""
     }
 
+    function test_fullScreen() {
+        player.requestActivate()
+        tryCompare(player, "active", true)
+        player.devicePanelOpen = true
+        const button = findChild(player, "toggleFullScreen")
+        verify(waitForPolish(player))
+        mouseClick(button)
+        tryCompare(player, "visibility", Window.FullScreen)
+        compare(player.devicePanelOpen, false)
+        keyClick(Qt.Key_Escape)
+        tryCompare(player, "visibility", Window.Windowed)
+        // The hidden panel button must not respond to Space.
+        keyClick(Qt.Key_Space)
+        compare(player.visibility, Window.Windowed)
+
+        player.showMaximized()
+        tryCompare(player, "visibility", Window.Maximized)
+        keyClick(Qt.Key_F11)
+        tryCompare(player, "visibility", Window.FullScreen)
+        keyClick(Qt.Key_F11)
+        tryCompare(player, "visibility", Window.Maximized)
+        player.showNormal()
+        tryCompare(player, "visibility", Window.Windowed)
+    }
+
     Main { id: player }
 
     function cleanup() {
