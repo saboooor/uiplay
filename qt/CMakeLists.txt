@@ -9,7 +9,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Concurrent Gui ShaderTools Widgets Quick Qml QuickControls2 Network DBus)
-qt_standard_project_setup(REQUIRES 6.5)
+qt_standard_project_setup(REQUIRES 6.5 SUPPORTS_UP_TO 6.8)
 
 if(BUILD_TESTING)
     enable_testing()
@@ -40,6 +40,7 @@ qt_add_qml_module(uiplay-qt
     VERSION 1.0
     QML_FILES qml/Main.qml
 )
+qt_target_qml_sources(uiplay-qt QML_FILES qml/RecentTracks.qml)
 
 qt_add_shaders(uiplay-qt uiplay-background-shaders
     PREFIX "/shaders"
