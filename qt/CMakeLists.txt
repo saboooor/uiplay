@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(UiPlayQt VERSION 1.0.0 LANGUAGES CXX)
+project(UiPlayQt VERSION 1.0.0 HOMEPAGE_URL "https://github.com/saboooor/uiplay" LANGUAGES CXX)
 
 set(UIPLAY_VERSION "1.0.0-alpha")
 
