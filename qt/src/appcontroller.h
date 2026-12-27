@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QProcess>
+#include <QSize>
 #include <QTimer>
 #include <QVariantList>
 
@@ -26,6 +27,7 @@ class AppController final : public QObject
     Q_PROPERTY(QString album READ album NOTIFY nowPlayingChanged)
     Q_PROPERTY(QString genre READ genre NOTIFY nowPlayingChanged)
     Q_PROPERTY(QString albumArt READ albumArt NOTIFY nowPlayingChanged)
+    Q_PROPERTY(QSize coverSize READ coverSize NOTIFY nowPlayingChanged)
     Q_PROPERTY(bool playing READ playing NOTIFY nowPlayingChanged)
     Q_PROPERTY(QVariantList visualizerLevels READ visualizerLevels NOTIFY visualizerLevelsChanged)
     Q_PROPERTY(QColor accentColor READ accentColor NOTIFY accentColorChanged)
@@ -48,6 +50,7 @@ public:
     QString album() const { return m_album; }
     QString genre() const { return m_genre; }
     QString albumArt() const { return m_albumArt; }
+    QSize coverSize() const { return m_albumArt.isEmpty() ? QSize() : m_coverSize; }
     QString remoteAlbumArt() const { return m_remoteAlbumArt; }
     int progressSeconds() const { return m_progressSeconds; }
     int lengthSeconds() const { return m_lengthSeconds; }
@@ -130,6 +133,7 @@ private:
     QString m_album;
     QString m_genre;
     QString m_albumArt;
+    QSize m_coverSize;
     int m_progressSeconds = 0;
     int m_lengthSeconds = 0;
     QVariantList m_devices;

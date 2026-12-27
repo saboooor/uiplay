@@ -13,6 +13,7 @@ TestCase {
         readonly property string artist: "Artist"
         readonly property string album: "Album"
         readonly property string genre: ""
+        readonly property size coverSize: Qt.size(-1, -1)
         readonly property string albumArt: ""
         readonly property bool playing: true
         readonly property bool running: true
