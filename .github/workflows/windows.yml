@@ -87,6 +87,8 @@ jobs:
       - name: Diagnose WinUI startup failures
         if: failure() && steps.launch.outcome == 'failure'
         timeout-minutes: 5
+        env:
+          WINAPP_CLI_TELEMETRY_OPTOUT: '1'
         # Run the standalone debugger outside the Bun-managed web project.
         working-directory: ${{ runner.temp }}
         run: |
