@@ -237,19 +237,15 @@ ApplicationWindow {
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
                         cache: true
-                    }
-                    ShaderEffectSource {
-                        id: coverTexture
-                        anchors.fill: parent
-                        sourceItem: coverSource
-                        hideSource: true
-                        live: true
-                    }
-                    ShaderEffect {
-                        anchors.fill: parent
-                        property variant source: coverTexture
-                        property real cornerRadius: 24 / Math.max(1, width)
-                        fragmentShader: "qrc:/shaders/rounded_cover.frag.qsb"
+                        clip: true
+                        // Paint only the masked layer. A visible texture underneath
+                        // would fill the shader's transparent corners back in.
+                        layer.enabled: status === Image.Ready && GraphicsInfo.api !== GraphicsInfo.Software
+                        layer.effect: ShaderEffect {
+                            property variant source
+                            property real cornerRadius: 24 / Math.max(1, width)
+                            fragmentShader: "qrc:/shaders/rounded_cover.frag.qsb"
+                        }
                     }
                     Layout.preferredWidth: artExtent
                     Layout.preferredHeight: artExtent
