@@ -1,3 +1,4 @@
+#include "playertray.h"
 #include "appcontroller.h"
 
 #include <QApplication>
@@ -7,6 +8,7 @@
 #include <QQmlContext>
 #include <QDir>
 #include <QStandardPaths>
+#include <QWindow>
 
 int main(int argc, char *argv[])
 {
@@ -40,6 +42,10 @@ int main(int argc, char *argv[])
     engine.loadFromModule(QStringLiteral("UiPlay"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty())
         return -1;
+
+    if (auto *window = qobject_cast<QWindow *>(engine.rootObjects().first());
+        window && QSystemTrayIcon::isSystemTrayAvailable())
+        window->setProperty("tray", QVariant::fromValue(new PlayerTray(window, &controller)));
 
     controller.startReceiver();
     return app.exec();

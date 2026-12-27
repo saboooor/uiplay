@@ -5,6 +5,33 @@ import "../qml"
 TestCase {
     name: "PlayerLayout"
     when: windowShown
+    QtObject {
+        id: tray
+        property bool available: false
+        property int requests: 0
+        function hidePlayer() { ++requests }
+    }
+
+    function test_tray() {
+        player.width = 680
+        player.height = 480
+        appController.devices = []
+        appController.title = ""
+        player.devicePanelOpen = true
+        const button = findChild(player, "hideToTray")
+        verify(!button.visible)
+        player.tray = tray
+        verify(!button.visible)
+        tray.available = true
+        tryCompare(button, "visible", true)
+        const viewport = findChild(player, "playerViewport")
+        tryVerify(() => button.width > 0 && button.height > 0
+                  && button.mapToItem(viewport, 0, 0).y >= 0
+                  && button.mapToItem(viewport, button.width, button.height).y <= viewport.height)
+        mouseClick(button)
+        compare(tray.requests, 1)
+        player.tray = null
+    }
 
     QtObject {
         id: appController
