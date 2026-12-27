@@ -95,6 +95,7 @@ private:
     void loadAlbumArt();
     void uploadAlbumArt(const QByteArray &data);
     QString appSecret() const;
+    void sendAlbumArt(const QByteArray &data, bool allowRefresh);
     struct PlaybackRequest {
         QString command;
         QString method;
