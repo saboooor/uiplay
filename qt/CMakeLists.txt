@@ -38,7 +38,7 @@ qt_add_executable(uiplay-qt
 qt_add_qml_module(uiplay-qt
     URI UiPlay
     VERSION 1.0
-    QML_FILES qml/Main.qml
+    QML_FILES qml/Main.qml qml/RecordCover.qml
 )
 
 qt_add_shaders(uiplay-qt uiplay-background-shaders

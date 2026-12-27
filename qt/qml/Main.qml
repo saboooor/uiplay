@@ -55,7 +55,7 @@ ApplicationWindow {
             id: outerBlurLayer
             anchors.fill: parent
             opacity: 0.54
-            visible: appController.albumArt !== ""
+            visible: backgroundArtworkSource.status === Image.Ready
             layer.enabled: visible
             layer.smooth: true
             layer.effect: MultiEffect {
@@ -114,7 +114,7 @@ ApplicationWindow {
 
         Rectangle {
             anchors.fill: parent
-            visible: appController.albumArt !== ""
+            visible: outerBlurLayer.visible
             opacity: 0.20
             gradient: Gradient {
                 orientation: Gradient.Horizontal
@@ -135,7 +135,7 @@ ApplicationWindow {
         Rectangle {
             anchors.fill: parent
             color: root.palette.window
-            opacity: appController.albumArt === "" ? 1.0 : 0.58
+            opacity: outerBlurLayer.visible ? 0.58 : 1.0
         }
     }
 
@@ -230,6 +230,12 @@ ApplicationWindow {
                         ? Math.min(contentLayout.width, Math.max(160, contentSurface.availableHeight
                                    - trackDetails.implicitHeight - trackLayout.rowSpacing - 48))
                         : Math.min(contentLayout.width / 2, contentSurface.landscapeHeight - 48)
+                    Loader {
+                        objectName: "coverFallback"
+                        anchors.fill: parent
+                        active: trackLayout.visible && coverSource.status !== Image.Ready
+                        sourceComponent: RecordCover {}
+                    }
                     Image {
                         id: coverSource
                         anchors.fill: parent
