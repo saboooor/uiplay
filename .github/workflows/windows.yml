@@ -66,7 +66,8 @@ jobs:
       - name: Open and close the stopped receiver
         if: matrix.runtime == 'win-x64'
         run: |
-          $app = Start-Process "$env:RUNNER_TEMP/UiPlay/UiPlay.Desktop.exe" -PassThru
+          $log = "$env:RUNNER_TEMP/startup.log"
+          $app = Start-Process "$env:RUNNER_TEMP/UiPlay/UiPlay.Desktop.exe" -PassThru -RedirectStandardError $log
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(40)
             do {
@@ -80,4 +81,5 @@ jobs:
             }
           } finally {
             if (!$app.HasExited) { $app.Kill() }
+            Get-Content $log
           }

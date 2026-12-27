@@ -1,11 +1,14 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.XamlTypeInfo;
 
 namespace UiPlay.Desktop;
 
-public sealed partial class App : Application
+public sealed partial class App : Application, IXamlMetadataProvider
 {
+    private readonly XamlControlsXamlMetaDataProvider controls = new();
     private MainWindow? window;
 
     [STAThread]
@@ -22,8 +25,14 @@ public sealed partial class App : Application
 
     private App()
     {
-        Resources.MergedDictionaries.Add(new XamlControlsResources());
+        UnhandledException += (_, args) => Console.Error.WriteLine(args.Exception);
+        Resources = new XamlControlsResources();
     }
+
+    // This code-only app has no App.xaml to generate the WinUI type provider.
+    public IXamlType GetXamlType(Type type) => controls.GetXamlType(type);
+    public IXamlType GetXamlType(string fullName) => controls.GetXamlType(fullName);
+    public XmlnsDefinition[] GetXmlnsDefinitions() => controls.GetXmlnsDefinitions();
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
