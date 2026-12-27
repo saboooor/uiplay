@@ -17,6 +17,7 @@ ln -s "$(command -v stdbuf)" "$work/bin/stdbuf"
 cat > "$work/bin/uxplay" <<'RECEIVER'
 #!/bin/sh
 printf 'dacp-id=fixture\nactive-remote=test\n' > "$HOME/uiplay/uxplay.dacp"
+echo "$LD_LIBRARY_PATH" > "$HOME/receiver-path"
 echo 'Title: Test track'
 exec /bin/sleep 30
 RECEIVER
@@ -27,6 +28,7 @@ exec /bin/sleep 10
 RESOLVER
 chmod +x "$work/bin/"{uxplay,avahi-browse}
 env -u FLATPAK_ID -u KDE_FULL_SESSION PATH="$work/bin" HOME="$work" \
+    APPDIR="$work/app" LD_LIBRARY_PATH="$work/app/usr/lib:$work/app-extras/lib:$work/lib" \
     XDG_CURRENT_DESKTOP= XDG_CONFIG_HOME="$work" XDG_RUNTIME_DIR="$work" \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$1" &
 app=$!
@@ -39,6 +41,8 @@ for ((i = 0; i < 160; ++i)); do
     [[ "$(status 2>/dev/null || true)" == 's "Playing"' ]] && break
     sleep 0.05
 done
+# Keep host paths even when their names start with the AppImage directory.
+[[ "$(cat "$work/receiver-path")" == "$work/app-extras/lib:$work/lib" ]]
 [[ "$(status)" == 's "Playing"' ]]
 
 # Both the control and a separate property read must complete while the

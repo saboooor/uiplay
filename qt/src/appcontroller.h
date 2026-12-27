@@ -110,7 +110,6 @@ private:
                          const QString &remote);
     void sendDbusControl(const PlaybackRequest &request, bool legacy = false);
     void handleDbusReply(const PlaybackRequest &request, bool legacy, const QDBusMessage &reply);
-    void sanitizeAppImageEnvironment();
     void resetSession();
     bool executableAvailable(const QString &name) const;
     bool prepareMetadataPipe();
