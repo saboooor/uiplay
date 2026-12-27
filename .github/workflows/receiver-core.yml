@@ -1,0 +1,32 @@
+name: Shared receiver
+
+on:
+  push:
+    branches: [master]
+    paths:
+      [core/**, Cargo.toml, Cargo.lock, .github/workflows/receiver-core.yml]
+  pull_request:
+    paths:
+      [core/**, Cargo.toml, Cargo.lock, .github/workflows/receiver-core.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --locked --workspace
+      - run: cargo build --release --locked --lib
+      - name: Exercise the desktop ABI
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -Icore/include core/tests/desktop.c -Ltarget/release -luiplay_core -o target/desktop-test
+          LD_LIBRARY_PATH=target/release target/desktop-test
+      - name: Generate Android bindings
+        run: |
+          cargo run --locked --features bindgen-cli --bin uniffi-bindgen -- generate --library target/release/libuiplay_core.so --language kotlin --out-dir target/bindings --no-format
+          test -s target/bindings/ca/saboor/uiplay/bindings/uiplay_core.kt

@@ -1,4 +1,5 @@
 # Build
+/target
 /dist
 /lib
 /lib-types

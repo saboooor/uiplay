@@ -19,6 +19,13 @@ cmake --build qt/build
 
 See [`qt/README.md`](qt/README.md) for runtime dependencies and Linux packaging instructions.
 
+## Shared receiver
+
+The [Rust core](core/README.md) embeds a classic AirPlay audio receiver with
+UniFFI bindings for Kotlin and a C API for desktop clients. Its documentation
+covers supported senders, audio output and local build instructions. The
+existing Qt build remains available independently.
+
 ## Static Site Generator (Node.js)
 
 Be sure to configure your server to serve very long cache headers for the `build/**/*.js` files.
