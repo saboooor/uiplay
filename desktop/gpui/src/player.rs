@@ -1,3 +1,5 @@
+mod preferences;
+
 use crate::{
     engine::{Engine, Request, State},
     settings::{Settings, valid_name},
@@ -9,6 +11,7 @@ use gpui::{
 use luminescent_ui_gpui::{
     Button, InputEvent, InputState, RangeEvent, RangeState, Theme, range_state,
 };
+use preferences::{Editor, Page};
 use std::sync::{Arc, atomic::Ordering};
 use uiplay_core::{Playback, Transport};
 
@@ -71,8 +74,7 @@ pub struct Player {
     name: Entity<InputState>,
     level: Entity<RangeState>,
     logo: Arc<Image>,
-    settings: bool,
-    artwork: bool,
+    editor: Option<Editor>,
     notice: Option<String>,
 }
 
@@ -87,7 +89,7 @@ impl Player {
     ) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx).default_value(prefs.name.clone()));
         cx.subscribe(&name, |this, _, event, cx| {
-            if this.settings && matches!(event, InputEvent::PressEnter { .. }) {
+            if this.editor.is_some() && matches!(event, InputEvent::PressEnter { .. }) {
                 this.save(cx);
             }
         })
@@ -131,9 +133,8 @@ impl Player {
             controlling: false,
             name,
             level,
-            artwork: prefs.artwork,
             prefs,
-            settings: false,
+            editor: None,
             notice,
             logo: Arc::new(Image::from_bytes(
                 ImageFormat::Png,
@@ -173,7 +174,7 @@ impl Player {
                 this.controlling = false;
                 if let Err(error) = result
                     && this.state.snapshot.audio_revision == revision
-                    && !this.settings
+                    && this.editor.is_none()
                 {
                     this.notice = Some(error.to_string());
                 }
@@ -185,10 +186,9 @@ impl Player {
     }
 
     fn edit(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings = open;
+        self.editor = open.then(|| Editor::new(&self.prefs, window, cx));
         self.notice = None;
         if open {
-            self.artwork = self.prefs.artwork;
             self.name.update(cx, |name, cx| {
                 name.set_value(self.prefs.name.clone(), window, cx);
                 name.focus(window, cx);
@@ -198,22 +198,37 @@ impl Player {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = &mut self.editor else {
+            return;
+        };
         let name = self.name.read(cx).value();
         if !valid_name(&name) {
+            editor.page = Page::Receiver;
             self.notice =
                 Some("Use a receiver name of 1–50 UTF-8 bytes without control characters.".into());
             cx.notify();
             return;
         }
+        let tint = match editor.tint(self.prefs.tint, cx) {
+            Ok(tint) => tint,
+            Err(message) => {
+                editor.page = Page::Appearance;
+                self.notice = Some(message.into());
+                cx.notify();
+                return;
+            }
+        };
         self.prefs.name = name.trim().to_owned();
-        self.prefs.artwork = self.artwork;
-        self.settings = false;
+        self.prefs.artwork = editor.artwork;
+        self.prefs.tint = tint;
+        self.editor = None;
         self.send(Request::Save(self.prefs.clone()), cx);
     }
 
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = theme();
         let active = self.state.snapshot.playback != Playback::Stopped;
+        let editing = self.editor.is_some();
         let home = ui
             .button_item("home")
             .flex_none()
@@ -246,16 +261,16 @@ impl Player {
                     .flex_none()
                     .rounded_full()
                     .size_10()
-                    .accessibility_label(if self.settings {
+                    .accessibility_label(if editing {
                         "Back to player"
                     } else {
                         "Settings"
                     })
-                    .when(self.settings, |d| d.child(icon!("ArrowLeft", 20.)))
-                    .when(!self.settings, |d| d.child(icon!("Settings", 20.)))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.edit(!this.settings, window, cx)),
-                    ),
+                    .when(editing, |d| d.child(icon!("ArrowLeft", 20.)))
+                    .when(!editing, |d| d.child(icon!("Settings", 20.)))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.edit(this.editor.is_none(), window, cx)
+                    })),
             );
         Theme {
             card: rgba(0x19191c99),
@@ -263,59 +278,10 @@ impl Player {
         }
         .nav("header")
         .start(home)
+        .when(editing, |nav| {
+            nav.center(div().font_weight(FontWeight::SEMIBOLD).child("Settings"))
+        })
         .end(actions)
-    }
-
-    fn settings(&self, cx: &mut Context<Self>) -> Div {
-        let ui = theme();
-        let owner = cx.entity().downgrade();
-        ui.card()
-            .w_full()
-            .max_w(px(430.))
-            .gap_4()
-            .child(
-                div()
-                    .text_2xl()
-                    .font_weight(FontWeight::BOLD)
-                    .child("Settings"),
-            )
-            .child(
-                ui.label("Receiver name")
-                    .child(ui.input("Receiver name", &self.name)),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(ui.secondary)
-                    .child("Name changes apply the next time you start the receiver."),
-            )
-            .child(
-                ui.toggle("artwork", self.artwork, true)
-                    .accessibility_label("Show album artwork")
-                    .child("Show album artwork")
-                    .on_change(move |enabled, _, _, cx| {
-                        _ = owner.update(cx, |this, cx| {
-                            this.artwork = enabled;
-                            cx.notify();
-                        });
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
-                    .mt_2()
-                    .child(
-                        ui.button("cancel").rounded_full().child("Cancel").on_click(
-                            cx.listener(|this, _, window, cx| this.edit(false, window, cx)),
-                        ),
-                    )
-                    .child(
-                        primary("save", "Save")
-                            .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-                    ),
-            )
     }
 
     fn idle(&self, cx: &mut Context<Self>) -> Div {
@@ -569,20 +535,29 @@ impl Render for Player {
             .or_else(|| self.state.message.clone())
             .or_else(|| snap.error.clone());
         let compact = window.viewport_size().width < px(720.);
-        let content = if self.settings {
-            self.settings(cx)
+        let content = if let Some(editor) = &self.editor {
+            self.settings_panel(editor, cx)
         } else if matches!(snap.playback, Playback::Stopped | Playback::Listening) {
             self.idle(cx)
         } else {
             self.playing(compact, cx)
         };
-        let backdrop = rgb(self.state.tint.unwrap_or(0x45285e)).opacity(0.42);
+        let tint = self
+            .editor
+            .as_ref()
+            .and_then(|editor| editor.tint(self.prefs.tint, cx).ok())
+            .unwrap_or(self.prefs.tint);
+        let artwork = self
+            .editor
+            .as_ref()
+            .map_or(self.prefs.artwork, |editor| editor.artwork);
+        let backdrop = tint.backdrop(self.state.tint.filter(|_| artwork));
         div()
             .size_full()
             .bg(rgb(0x0a0a0a))
             .text_color(theme().text)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                if this.settings && event.keystroke.key == "escape" {
+                if this.editor.is_some() && event.keystroke.key == "escape" {
                     this.edit(false, window, cx);
                 }
             }))
@@ -591,11 +566,13 @@ impl Render for Player {
                     .size_full()
                     .flex()
                     .flex_col()
-                    .bg(linear_gradient(
-                        153.,
-                        linear_color_stop(backdrop, 0.),
-                        linear_color_stop(rgba(0x10101744), 0.78),
-                    ))
+                    .when_some(backdrop, |d, backdrop| {
+                        d.bg(linear_gradient(
+                            153.,
+                            linear_color_stop(backdrop, 0.),
+                            linear_color_stop(rgba(0x10101744), 0.78),
+                        ))
+                    })
                     .child(self.header(cx))
                     .child(
                         div()
@@ -611,7 +588,8 @@ impl Render for Player {
                                     .items_center()
                                     .justify_center()
                                     .gap_4()
-                                    .p_6()
+                                    .when(self.editor.is_some(), |d| d.p_4())
+                                    .when(self.editor.is_none(), |d| d.p_6())
                                     .child(content)
                                     .when_some(message, |d, text| {
                                         d.child(
@@ -659,13 +637,13 @@ mod tests {
         cx.simulate_input("  ");
         cx.simulate_keystrokes("enter");
         view.read_with(cx, |v, _| {
-            assert!(v.settings);
+            assert!(v.editor.is_some());
             assert!(v.notice.is_some());
         });
         cx.simulate_input("Desk");
         cx.simulate_keystrokes("escape");
         view.read_with(cx, |v, _| {
-            assert!(!v.settings);
+            assert!(v.editor.is_none());
             assert_eq!(v.prefs.name, "UiPlay");
         });
         cx.update(|window, cx| {
@@ -680,7 +658,7 @@ mod tests {
         cx.simulate_input(" Desk ");
         cx.simulate_keystrokes("enter");
         view.read_with(cx, |v, _| {
-            assert!(!v.settings);
+            assert!(v.editor.is_none());
             assert_eq!(v.prefs.name, "Desk");
         });
     }

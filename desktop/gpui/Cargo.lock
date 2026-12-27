@@ -3617,9 +3617,10 @@ dependencies = [
 [[package]]
 name = "luminescent-ui-gpui"
 version = "0.1.0"
-source = "git+https://github.com/LuminescentDev/ui.git?rev=32d048fdffb5360e0f4efe7b819fe4c0bb15f413#32d048fdffb5360e0f4efe7b819fe4c0bb15f413"
+source = "git+https://github.com/LuminescentDev/ui.git?rev=bbb9e7e7601bc8237eafda6942d22d0149284445#bbb9e7e7601bc8237eafda6942d22d0149284445"
 dependencies = [
  "color",
+ "fastrand",
  "gpui",
  "gpui-base",
 ]
