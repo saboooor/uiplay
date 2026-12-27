@@ -390,6 +390,19 @@ void AppController::parseReceiverLine(const QString &line)
 void AppController::handleMetadata(const QString &kind, const QString &code, const QByteArray &data)
 {
     const QString value = QString::fromUtf8(data);
+    if (kind == QStringLiteral("ssnc") && !m_clientIp.isEmpty()) {
+        // "conn" announces a request, possibly while someone else is playing.
+        // Only "clip" confirms a handoff once a controller is established.
+        if (code == QStringLiteral("conn"))
+            return;
+        if (code == QStringLiteral("pend") || (code == QStringLiteral("clip") && value != m_clientIp)) {
+            m_clientIp.clear();
+            m_dacpPort = 0;
+            m_activeRemote.clear();
+            ++m_receiverSession;
+            m_requestedPlaying.reset();
+        }
+    }
     QString line;
     if (kind == QStringLiteral("core") && code == QStringLiteral("minm")) line = QStringLiteral("Title: %1").arg(value);
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asar")) line = QStringLiteral("Artist: %1").arg(value);
