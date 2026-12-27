@@ -83,7 +83,9 @@ public:
     qlonglong position() const { return qlonglong(m_controller->progressSeconds()) * 1000000; }
     double minimumRate() const { return 1.0; }
     double maximumRate() const { return 1.0; }
-    bool canControlTrack() const { return !m_controller->title().isEmpty(); }
+    bool canControlTrack() const {
+        return m_controller->controlsAvailable() && !m_controller->title().isEmpty();
+    }
     bool canSeek() const { return false; }
     bool canControl() const { return true; }
 

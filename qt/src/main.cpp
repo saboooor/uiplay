@@ -41,6 +41,8 @@ int main(int argc, char *argv[])
     if (engine.rootObjects().isEmpty())
         return -1;
 
-    controller.startReceiver();
+    // The built-in listener has no password. Require a fresh opt-in on launch.
+    if (controller.provider() != QStringLiteral("builtin"))
+        controller.startReceiver();
     return app.exec();
 }
