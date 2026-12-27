@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">UiPlay</string>
+    <string name="start">Start receiver</string>
+    <string name="stop">Stop receiver</string>
+    <string name="starting">Starting receiver…</string>
+    <string name="channel">AirPlay receiver</string>
+    <string name="name">Receiver name</string>
+    <string name="invalid_name">Enter 1–50 UTF-8 bytes without control characters.</string>
+    <string name="intro">Receive AirPlay audio on this device.</string>
+    <string name="trusted">Anyone on the local network can send audio. Use a trusted network.</string>
+    <string name="listening">Ready for AirPlay</string>
+    <string name="select">Select %1$s in AirPlay on a device on the same network.</string>
+    <string name="listening_port">Listening on port %1$d</string>
+    <string name="connecting">Connecting…</string>
+    <string name="stream">AirPlay audio</string>
+    <string name="paused">Paused</string>
+    <string name="previous">Previous track</string>
+    <string name="next">Next track</string>
+    <string name="toggle">Play or pause</string>
+    <string name="source_controls">Control playback on the sending device.</string>
+    <string name="volume">Local volume</string>
+    <string name="network_required">Allow local network access so devices can find UiPlay.</string>
+    <string name="permissions">Open app settings</string>
+    <string name="output_error">Audio output unavailable. Check your sound device and try again.</string>
+    <string name="focus_error">Another app is using audio. Start the receiver again when ready.</string>
+    <string name="disconnected">Audio output disconnected. Start the receiver to listen again.</string>
+    <string name="start_error">Could not start the receiver. Check network access and try again.</string>
+    <string name="control_error">The sender did not accept the playback command.</string>
+</resources>

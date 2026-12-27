@@ -26,6 +26,12 @@ UniFFI bindings for Kotlin and a C API for desktop clients. Its documentation
 covers supported senders, audio output and local build instructions. The
 existing Qt build remains available independently.
 
+## Android
+
+The [Android app](android/README.md) uses Jetpack Compose, UniFFI and the
+Android media session. It can keep receiving audio in the background on
+64-bit ARM and x86 devices running Android 9 or newer.
+
 ## Static Site Generator (Node.js)
 
 Be sure to configure your server to serve very long cache headers for the `build/**/*.js` files.

@@ -1,0 +1,8 @@
+<resources>
+    <color name="background">#100E14</color>
+    <style name="Theme.UiPlay" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:colorAccent">#C084FC</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>
