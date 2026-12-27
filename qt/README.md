@@ -28,7 +28,9 @@ Qt settings file or application logs.
 
 ## Native integrations
 
-- MPRIS metadata, progress, playback state, and controls.
+- MPRIS metadata, progress, playback state, controls, and window activation.
+  Media menus can use `Raise` to restore a minimized player. The window
+  manager decides whether to give it focus.
 - Discord Rich Presence with track timestamps and remote artwork.
 - Authenticated album-art upload for Discord and MPRIS consumers.
 - DACP controls for Shairport Sync and UxPlay, with Shairport D-Bus fallback.

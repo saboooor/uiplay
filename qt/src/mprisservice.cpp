@@ -7,6 +7,7 @@
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QElapsedTimer>
+#include <QWindow>
 
 static constexpr auto serviceName = "org.mpris.MediaPlayer2.UiPlay";
 static constexpr auto objectPath = "/org/mpris/MediaPlayer2";
@@ -25,14 +26,25 @@ class MprisRootAdaptor final : public QDBusAbstractAdaptor
 public:
     explicit MprisRootAdaptor(QObject *parent) : QDBusAbstractAdaptor(parent) {}
     bool canQuit() const { return true; }
-    bool canRaise() const { return false; }
+    bool canRaise() const { return true; }
     bool hasTrackList() const { return false; }
     QString identity() const { return QStringLiteral("UiPlay"); }
-    QString desktopEntry() const { return QStringLiteral("uiplay"); }
+    QString desktopEntry() const { return QStringLiteral("ca.saboor.uiplay"); }
     QStringList supportedUriSchemes() const { return {}; }
     QStringList supportedMimeTypes() const { return {}; }
 public slots:
-    void Raise() {}
+    void Raise() {
+        for (QWindow *window : QApplication::topLevelWindows()) {
+            if (window->type() != Qt::Window || window->transientParent())
+                continue;
+            // Preserve maximized and fullscreen state when restoring the player.
+            window->setWindowStates(window->windowStates() & ~Qt::WindowMinimized);
+            window->setVisible(true);
+            window->raise();
+            window->requestActivate();
+            return;
+        }
+    }
     void Quit() { QApplication::quit(); }
 };
 

@@ -41,6 +41,12 @@ for ((i = 0; i < 160; ++i)); do
 done
 [[ "$(status)" == 's "Playing"' ]]
 
+root=(org.mpris.MediaPlayer2.UiPlay /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2)
+[[ "$(busctl --user get-property "${root[@]}" CanRaise)" == 'b true' ]]
+[[ "$(busctl --user get-property "${root[@]}" DesktopEntry)" == 's "ca.saboor.uiplay"' ]]
+busctl --user --timeout=1s call "${root[@]}" Raise
+[[ "$(status)" == 's "Playing"' ]]
+
 # Both the control and a separate property read must complete while the
 # resolver is still waiting, before the three-second discovery timeout.
 busctl --user --timeout=1s call "${player[@]}" Next
