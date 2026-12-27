@@ -52,7 +52,7 @@ jobs:
         run: dotnet publish UiPlay.Desktop.csproj -c Release -r ${{ matrix.runtime }} --self-contained true -warnaserror -o "$env:RUNNER_TEMP/UiPlay"
       - name: Verify the self-contained folder
         run: |
-          foreach ($file in 'UiPlay.Desktop.exe', 'UiPlay.Desktop.pri', 'Assets/UiPlay.png', 'uiplay_core.dll', 'NAudio.Wasapi.dll', 'coreclr.dll', 'Microsoft.ui.xaml.dll') {
+          foreach ($file in 'UiPlay.Desktop.exe', 'resources.pri', 'Assets/UiPlay.png', 'uiplay_core.dll', 'NAudio.Wasapi.dll', 'coreclr.dll', 'Microsoft.ui.xaml.dll') {
             if (!(Test-Path "$env:RUNNER_TEMP/UiPlay/$file")) { throw "Missing runtime file $file" }
           }
       - name: Check formatting
@@ -67,6 +67,7 @@ jobs:
         if: matrix.runtime == 'win-x64'
         run: |
           $log = "$env:RUNNER_TEMP/startup.log"
+          $start = Get-Date
           $app = Start-Process "$env:RUNNER_TEMP/UiPlay/UiPlay.Desktop.exe" -PassThru -RedirectStandardError $log
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(40)
@@ -79,6 +80,10 @@ jobs:
             if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
               throw "UiPlay failed to close cleanly"
             }
+          } catch {
+            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start; Id=1000,1026} -ErrorAction SilentlyContinue |
+              Where-Object Message -Match 'UiPlay.Desktop' | Select-Object -ExpandProperty Message
+            throw
           } finally {
             if (!$app.HasExited) { $app.Kill() }
             Get-Content $log
