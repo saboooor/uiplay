@@ -54,6 +54,11 @@ target_link_libraries(uiplay-qt PRIVATE
 )
 target_compile_definitions(uiplay-qt PRIVATE UIPLAY_VERSION="${UIPLAY_VERSION}")
 
+option(UIPLAY_SHARED_RECEIVER "Include the Rust AirPlay receiver and Qt audio output" OFF)
+if(UIPLAY_SHARED_RECEIVER)
+    add_subdirectory(../desktop/linux shared-receiver)
+endif()
+
 if(BUILD_TESTING)
     enable_testing()
     find_package(Qt6 6.5 REQUIRED COMPONENTS Test)

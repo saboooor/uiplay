@@ -15,10 +15,14 @@ class MetadataReader;
 class MprisService;
 class DiscordRpc;
 class AudioAnalyzer;
+class SharedReceiver;
 
 class AppController final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool sharedReceiverAvailable READ sharedReceiverAvailable CONSTANT)
+    Q_PROPERTY(QString sharedStatus READ sharedStatus NOTIFY runningChanged)
+    Q_PROPERTY(bool controlsAvailable READ controlsAvailable NOTIFY nowPlayingChanged)
     Q_PROPERTY(QString receiverName READ receiverName WRITE setReceiverName NOTIFY settingsChanged)
     Q_PROPERTY(QString provider READ provider WRITE setProvider NOTIFY settingsChanged)
     Q_PROPERTY(QString title READ title NOTIFY nowPlayingChanged)
@@ -56,6 +60,9 @@ public:
     QVariantList devices() const { return m_devices; }
     QString logs() const { return m_logs; }
     bool running() const;
+    static bool sharedReceiverAvailable();
+    QString sharedStatus() const { return m_sharedStatus; }
+    bool controlsAvailable() const { return m_controlsAvailable; }
     bool playing() const { return m_playing; }
     QVariantList visualizerLevels() const;
     QColor accentColor() const { return m_accentColor; }
@@ -122,6 +129,12 @@ private:
     static QString formatTime(int seconds);
 
     QProcess m_receiver;
+#ifdef UIPLAY_SHARED_RECEIVER
+    SharedReceiver *m_shared = nullptr;
+    bool m_startAfterRelease = false;
+#endif
+    QString m_sharedStatus;
+    bool m_controlsAvailable = true;
     MetadataReader *m_metadataReader = nullptr;
     QString m_receiverName = QStringLiteral("UiPlay");
     QString m_provider = QStringLiteral("shairport");

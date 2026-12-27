@@ -1,4 +1,7 @@
 #include "appcontroller.h"
+#ifdef UIPLAY_SHARED_RECEIVER
+#include "sharedreceiver.h"
+#endif
 #include "metadatareader.h"
 #include "mprisservice.h"
 #include "discordrpc.h"
@@ -31,9 +34,19 @@
 #include <sys/stat.h>
 #include <utility>
 
+bool AppController::sharedReceiverAvailable()
+{
+#ifdef UIPLAY_SHARED_RECEIVER
+    return true;
+#else
+    return false;
+#endif
+}
+
 static bool validProvider(const QString &provider)
 {
-    return provider == QStringLiteral("shairport") || provider == QStringLiteral("uxplay");
+    return provider == QStringLiteral("shairport") || provider == QStringLiteral("uxplay")
+           || provider == QStringLiteral("builtin");
 }
 
 AppController::AppController(QObject *parent) : QObject(parent)
@@ -51,6 +64,52 @@ AppController::AppController(QObject *parent) : QObject(parent)
         if (validProvider(provider))
             m_provider = provider;
     }
+
+#ifdef UIPLAY_SHARED_RECEIVER
+    m_shared = new SharedReceiver(this);
+    connect(m_shared, &SharedReceiver::released, this, [this] {
+        if (std::exchange(m_startAfterRelease, false))
+            startReceiver();
+    });
+    connect(m_shared, &SharedReceiver::commandFailed, this, &AppController::appendLog);
+    connect(m_shared, &SharedReceiver::statusChanged, this, [this](const QString &status) {
+        m_sharedStatus = status;
+        if (!m_shared->running()) {
+            m_controlsAvailable = true;
+            resetSession();
+        }
+        appendLog(status);
+        emit runningChanged();
+    });
+    connect(m_shared, &SharedReceiver::updated, this, [this](const QJsonObject &view, const QString &art) {
+        const QString state = view.value("playback").toString();
+        const bool playing = state == QStringLiteral("playing");
+        const bool controls = view.value("can_control").toBool();
+        const QString artist = view.value("artist").toString();
+        const QString album = view.value("album").toString();
+        QString title = view.value("title").toString();
+        if (title.isEmpty() && (playing || state == QStringLiteral("paused")))
+            title = tr("AirPlay audio");
+        const QString status = view.value("error").toString(tr("Listening as %1").arg(view.value("name").toString()));
+        if (status != m_sharedStatus) {
+            m_sharedStatus = status;
+            appendLog(status);
+            emit runningChanged();
+        }
+        setProgress(int(view.value("position_ms").toInteger() / 1000),
+                    int(view.value("duration_ms").toInteger() / 1000));
+        if (m_title == title && m_artist == artist && m_album == album && m_albumArt == art
+            && m_playing == playing && m_controlsAvailable == controls)
+            return;
+        m_title = title;
+        m_artist = artist;
+        m_album = album;
+        m_albumArt = art;
+        m_playing = playing;
+        m_controlsAvailable = controls;
+        emit nowPlayingChanged();
+    });
+#endif
 
     connect(&m_receiver, &QProcess::readyReadStandardOutput, this, &AppController::readStandardOutput);
     connect(&m_receiver, &QProcess::readyReadStandardError, this, &AppController::readStandardError);
@@ -73,6 +132,10 @@ AppController::~AppController()
 
 bool AppController::running() const
 {
+#ifdef UIPLAY_SHARED_RECEIVER
+    if (m_shared && m_shared->running())
+        return true;
+#endif
     return m_receiver.state() != QProcess::NotRunning;
 }
 
@@ -107,8 +170,12 @@ QString AppController::writeSettings(const QString &name, const QString &provide
     QString error;
     if (name.isEmpty()) {
         error = tr("Enter an AirPlay receiver name.");
-    } else if (!validProvider(provider)) {
+    } else if (!validProvider(provider)
+               || (provider == QStringLiteral("builtin") && !sharedReceiverAvailable())) {
         error = tr("Select a supported receiver provider.");
+    } else if (provider == QStringLiteral("builtin")
+               && (name.toUtf8().size() > 50 || name.contains(QRegularExpression(QStringLiteral("\\p{Cc}"))))) {
+        error = tr("Use up to 50 UTF-8 bytes without control characters.");
     } else {
         QSaveFile file(configPath(QStringLiteral("settings.json")));
         const QByteArray data = QJsonDocument(QJsonObject{{QStringLiteral("Name"), name},
@@ -158,7 +225,22 @@ void AppController::startReceiver()
     if (running())
         return;
 
+#ifdef UIPLAY_SHARED_RECEIVER
+    // External receivers may need the same TCP port as our outgoing listener.
+    m_startAfterRelease = m_shared->stopping();
+    if (m_startAfterRelease)
+        return;
+#endif
     QString selected = m_provider;
+    if (selected == QStringLiteral("builtin")) {
+#ifdef UIPLAY_SHARED_RECEIVER
+        ++m_receiverSession;
+        m_shared->start(m_receiverName, configPath(QStringLiteral("receiver.ini")));
+#else
+        appendLog(tr("Select a receiver available in this build."));
+#endif
+        return;
+    }
     if (selected == QStringLiteral("shairport") && !executableAvailable(QStringLiteral("shairport-sync")))
         selected = executableAvailable(QStringLiteral("uxplay")) ? QStringLiteral("uxplay") : QString();
     if (selected == QStringLiteral("uxplay") && !executableAvailable(QStringLiteral("uxplay")))
@@ -229,6 +311,13 @@ void AppController::startReceiver()
 
 void AppController::stopReceiver()
 {
+#ifdef UIPLAY_SHARED_RECEIVER
+    m_startAfterRelease = false;
+    if (m_shared->running()) {
+        m_shared->stop();
+        return;
+    }
+#endif
     if (!running())
         return;
     m_receiver.terminate();
@@ -649,6 +738,12 @@ QString AppController::lengthText() const { return formatTime(m_lengthSeconds); 
 
 void AppController::playbackControl(const QString &control)
 {
+#ifdef UIPLAY_SHARED_RECEIVER
+    if (m_shared->running()) {
+        m_shared->control(control);
+        return;
+    }
+#endif
     if (!running())
         return;
     const QString method = control == QStringLiteral("previous") ? QStringLiteral("Previous")

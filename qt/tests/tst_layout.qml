@@ -23,7 +23,10 @@ TestCase {
         readonly property var visualizerLevels: []
         readonly property color accentColor: "blue"
         readonly property string receiverName: "UiPlay"
-        readonly property string provider: "shairport"
+        property string provider: "shairport"
+        property bool sharedReceiverAvailable: false
+        readonly property string sharedStatus: ""
+        readonly property bool controlsAvailable: true
         readonly property string logs: ""
     }
 
@@ -62,5 +65,19 @@ TestCase {
         tryVerify(() => panel.mapToItem(viewport, 0, panel.height).y <= viewport.height)
         player.devicePanelOpen = false
         tryCompare(viewport, "contentY", 0)
+    }
+
+    function test_optionalProvider() {
+        const listener = findChild(player, "builtinListener")
+        const providers = findChild(player, "providerBox")
+        compare(providers.count, 2)
+        appController.provider = "builtin"
+        verify(!listener.visible)
+        appController.sharedReceiverAvailable = true
+        tryCompare(providers, "count", 3)
+        compare(providers.indexOfValue("builtin"), 2)
+        tryCompare(listener, "visible", true)
+        appController.provider = "shairport"
+        appController.sharedReceiverAvailable = false
     }
 }

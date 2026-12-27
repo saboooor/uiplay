@@ -19,6 +19,7 @@ ApplicationWindow {
     property bool devicePanelOpen: false
     onDevicePanelOpenChanged: Qt.callLater(mainPage.revealPanel)
     palette.highlight: appController.accentColor
+    readonly property bool builtIn: appController.provider === "builtin"
 
     component PlaybackVisualizer: Item {
         implicitWidth: 150
@@ -209,10 +210,21 @@ ApplicationWindow {
                 spacing: 8
                 Label { text: "◉"; font.pixelSize: 72; color: palette.highlight; Layout.alignment: Qt.AlignHCenter }
                 Label { text: qsTr("UiPlay"); font.bold: true; font.pixelSize: 36; Layout.alignment: Qt.AlignHCenter }
-                Label { text: qsTr("Ready for AirPlay"); opacity: 0.7; font.pixelSize: 18; Layout.alignment: Qt.AlignHCenter }
                 Label {
-                    text: appController.running ? qsTr("Receiver is running") : qsTr("Receiver is not running")
-                    color: appController.running ? palette.highlight : palette.brightText
+                    text: root.builtIn && !appController.running ? qsTr("Receiver stopped") : qsTr("Ready for AirPlay")
+                    opacity: 0.7
+                    font.pixelSize: 18
+                    Layout.alignment: Qt.AlignHCenter
+                }
+                Label {
+                    text: !root.builtIn ? (appController.running ? qsTr("Receiver is running") : qsTr("Receiver is not running"))
+                        : !appController.sharedReceiverAvailable ? qsTr("Select an available provider in Settings.")
+                        : appController.sharedStatus || qsTr("Anyone on this network can send audio.")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
+                    Layout.maximumWidth: contentLayout.width
+                    color: appController.running ? palette.highlight : palette.windowText
                     Layout.alignment: Qt.AlignHCenter
                 }
             }
@@ -259,10 +271,11 @@ ApplicationWindow {
                     id: trackDetails
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    Label { text: appController.title; font.bold: true; font.pixelSize: 28; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                    Label { text: appController.artist; opacity: 0.8; font.pixelSize: 22; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                    Label { text: appController.title; textFormat: Text.PlainText; font.bold: true; font.pixelSize: 28; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                    Label { text: appController.artist; textFormat: Text.PlainText; opacity: 0.8; font.pixelSize: 22; wrapMode: Text.Wrap; Layout.fillWidth: true }
                     Label {
                         text: [appController.album, appController.genre].filter(value => value !== "").join(" · ")
+                        textFormat: Text.PlainText
                         opacity: 0.65
                         font.pixelSize: 16
                         wrapMode: Text.Wrap
@@ -282,6 +295,7 @@ ApplicationWindow {
                         Label { text: appController.lengthText; opacity: 0.65 }
                     }
                     RowLayout {
+                        enabled: appController.controlsAvailable
                         Layout.alignment: Qt.AlignHCenter
                         ToolButton {
                             icon.name: "media-skip-backward"
@@ -328,6 +342,14 @@ ApplicationWindow {
                         Layout.alignment: Qt.AlignHCenter
                     }
                 }
+            }
+
+            Button {
+                objectName: "builtinListener"
+                visible: root.builtIn && appController.sharedReceiverAvailable
+                Layout.alignment: Qt.AlignHCenter
+                text: appController.running ? qsTr("Stop receiver") : qsTr("Start receiver")
+                onClicked: appController.running ? appController.stopReceiver() : appController.startReceiver()
             }
 
             Rectangle {
@@ -500,7 +522,7 @@ ApplicationWindow {
         standardButtons: Dialog.Close
         onAboutToShow: {
             receiverNameField.text = appController.receiverName
-            providerBox.currentIndex = appController.provider === "shairport" ? 0 : 1
+            providerBox.currentIndex = providerBox.indexOfValue(appController.provider)
             settingsError.text = ""
         }
         background: Rectangle {
@@ -520,7 +542,22 @@ ApplicationWindow {
             Label { text: qsTr("Provider"); Layout.topMargin: 8 }
             ComboBox {
                 id: providerBox
-                model: [qsTr("Shairport Sync (recommended)"), qsTr("UxPlay")]
+                objectName: "providerBox"
+                textRole: "name"
+                valueRole: "id"
+                model: {
+                    const choices = [{ id: "shairport", name: qsTr("Shairport Sync (recommended)") },
+                                     { id: "uxplay", name: qsTr("UxPlay") }]
+                    if (appController.sharedReceiverAvailable)
+                        choices.push({ id: "builtin", name: qsTr("Built-in (classic AirPlay)") })
+                    return choices
+                }
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: providerBox.currentValue === "builtin"
+                text: qsTr("Use only on trusted networks. Anyone on this network can send audio without a password.")
+                wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
             Label {
@@ -533,12 +570,12 @@ ApplicationWindow {
             Button {
                 text: qsTr("Save and restart receiver")
                 icon.name: "document-save"
-                enabled: receiverNameField.text.trim() !== ""
+                enabled: receiverNameField.text.trim() !== "" && providerBox.currentIndex >= 0
                 Layout.alignment: Qt.AlignRight
                 Layout.topMargin: 12
                 onClicked: {
                     settingsError.text = appController.applySettings(
-                        receiverNameField.text, providerBox.currentIndex === 0 ? "shairport" : "uxplay")
+                        receiverNameField.text, providerBox.currentValue)
                     if (settingsError.text === "")
                         settingsDialog.close()
                 }

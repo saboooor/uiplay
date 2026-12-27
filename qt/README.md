@@ -10,7 +10,10 @@ cmake --build qt/build
 ./qt/build/uiplay-qt
 ```
 
-The application expects either `shairport-sync` or `uxplay` to be installed.
+The default build expects either `shairport-sync` or `uxplay` to be installed.
+To add the [built-in Linux receiver](../desktop/linux/README.md), install
+Rust and Qt Multimedia and configure with `-DUIPLAY_SHARED_RECEIVER=ON`.
+
 The live frequency visualizer uses `parec` from `pulseaudio-utils` to capture
 the default output monitor on PulseAudio or PipeWire's PulseAudio compatibility
 service. Without `parec`, the visualizer remains idle.
