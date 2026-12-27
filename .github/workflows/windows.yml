@@ -87,6 +87,8 @@ jobs:
       - name: Diagnose WinUI startup failures
         if: failure() && steps.launch.outcome == 'failure'
         timeout-minutes: 5
+        # Run the standalone debugger outside the Bun-managed web project.
+        working-directory: ${{ runner.temp }}
         run: |
           Write-Host "Interactive desktop $([Environment]::UserInteractive), session $([Diagnostics.Process]::GetCurrentProcess().SessionId)"
-          npx --yes @microsoft/winappcli@0.9.0 run UiPlay.Desktop.csproj --no-build -c Release --arch x64 --debug-output
+          npx --yes @microsoft/winappcli@0.9.0 run "$env:GITHUB_WORKSPACE/desktop/windows/UiPlay.Desktop.csproj" -c Release --arch x64 --debug-output
