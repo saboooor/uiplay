@@ -59,8 +59,31 @@ expect_property Position 'x 2000000'
 expect_property PlaybackStatus 's "Playing"'
 progress 0:02
 expect_property PlaybackStatus 's "Paused"'
+
+# Returning to the same device via another sender starts a fresh control
+# session. Use progress as a barrier after each handoff.
+printf 'dacp-id=fixture\nactive-remote=test\n' > "$work/uiplay/uxplay.dacp"
+printf '%s\n' '#!/bin/sh' ': > "$HOME/resolving"' 'exec /bin/sleep 10' > "$work/bin/avahi-browse"
+chmod +x "$work/bin/avahi-browse"
+request_pause() {
+    busctl --user call org.mpris.MediaPlayer2.UiPlay /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Pause
+    for ((i = 0; i < 50; ++i)); do
+        [[ -e "$work/resolving" ]] && return 0
+        sleep 0.02
+    done
+    echo 'Expected a fresh pause request' >&2
+    return 1
+}
+echo 'connection request from Phone with deviceID = A' >&3
 progress 0:03
 expect_property Position 'x 3000000'
+request_pause
+rm "$work/resolving"
+echo 'connection request from Tablet with deviceID = B' >&3
+echo 'connection request from Phone with deviceID = A' >&3
+progress 0:04
+expect_property Position 'x 4000000'
+request_pause
 expect_property PlaybackStatus 's "Playing"'
 busctl --user call org.mpris.MediaPlayer2.UiPlay /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Quit
 wait "$app"

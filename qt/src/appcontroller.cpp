@@ -456,6 +456,9 @@ void AppController::setCurrentDeviceId(const QString &id)
 {
     if (!id.isEmpty() && id == m_currentDeviceId)
         return;
+    // Delayed replies from A must stay invalid even if B hands playback back to A.
+    ++m_receiverSession;
+    m_requestedPlaying.reset();
     const bool clearArt = !m_currentDeviceId.isEmpty() && !m_albumArt.isEmpty();
     m_currentDeviceId = id;
     m_authToken.clear();
@@ -657,19 +660,18 @@ void AppController::playbackControl(const QString &control)
     const QString dacpCommand = control == QStringLiteral("previous") ? QStringLiteral("previtem")
                                 : control == QStringLiteral("next") ? QStringLiteral("nextitem")
                                                                     : QStringLiteral("playpause");
-    PlaybackRequest request{dacpCommand, method, m_currentDeviceId, m_receiverSession, m_playing};
+    PlaybackRequest request{dacpCommand, method, m_receiverSession, m_playing};
     if (dacpCommand == QStringLiteral("playpause")) {
         // Both transports use PlayPause. Keep the latest requested state
         // while a toggle is outstanding so two Pause calls cannot resume audio.
-        const bool pending = m_requestedPlaying.has_value() && m_toggleDevice == m_currentDeviceId;
-        const bool current = pending ? *m_requestedPlaying : m_playing;
+        const bool pending = m_requestedPlaying.has_value();
+        const bool current = m_requestedPlaying.value_or(m_playing);
         if ((control == QStringLiteral("play") && current)
             || (control == QStringLiteral("pause") && !current))
             return;
         m_requestedPlaying = !current;
         if (pending)
             return;
-        m_toggleDevice = m_currentDeviceId;
         request.toggleId = ++m_toggleId;
     }
     sendDacpControl(request);
@@ -680,11 +682,6 @@ bool AppController::shouldContinue(const PlaybackRequest &request)
     if (!running() || request.session != m_receiverSession
         || (request.toggleId && request.toggleId != m_toggleId))
         return false;
-    if (request.device != m_currentDeviceId) {
-        if (request.toggleId)
-            m_requestedPlaying.reset();
-        return false;
-    }
     if (request.toggleId && request.playing != m_playing) {
         // Receiver feedback arrived before the acknowledgement.
         finishToggle(request);
