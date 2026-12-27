@@ -57,7 +57,17 @@ class MprisPlayerAdaptor final : public QDBusAbstractAdaptor
     Q_PROPERTY(bool CanControl READ canControl CONSTANT)
 public:
     MprisPlayerAdaptor(AppController *controller, QObject *parent)
-        : QDBusAbstractAdaptor(parent), m_controller(controller) {}
+        : QDBusAbstractAdaptor(parent), m_controller(controller), m_trackTitle(controller->title()) {}
+    bool updateTrack() {
+        // Artist, artwork and duration can arrive separately for the same track.
+        const QString title = m_controller->title();
+        if (m_trackTitle == title)
+            return false;
+        m_trackTitle = title;
+        if (!title.isEmpty())
+            ++m_trackNumber;
+        return true;
+    }
     QString playbackStatus() const {
         return m_controller->title().isEmpty() ? QStringLiteral("Stopped")
              : m_controller->playing() ? QStringLiteral("Playing") : QStringLiteral("Paused");
@@ -66,9 +76,12 @@ public:
     double rate() const { return 1.0; }
     bool shuffle() const { return false; }
     QVariantMap metadata() const {
+        if (m_trackTitle.isEmpty())
+            return {};
         QVariantMap values;
-        values[QStringLiteral("mpris:trackid")] = QVariant::fromValue(QDBusObjectPath(QStringLiteral("/org/mpris/MediaPlayer2/Track/Current")));
-        values[QStringLiteral("xesam:title")] = m_controller->title();
+        const QDBusObjectPath id(QStringLiteral("/org/mpris/MediaPlayer2/Track/%1").arg(m_trackNumber));
+        values[QStringLiteral("mpris:trackid")] = QVariant::fromValue(id);
+        values[QStringLiteral("xesam:title")] = m_trackTitle;
         values[QStringLiteral("xesam:album")] = m_controller->album();
         values[QStringLiteral("xesam:artist")] = QStringList{m_controller->artist()};
         values[QStringLiteral("xesam:genre")] = QStringList{m_controller->genre()};
@@ -126,6 +139,8 @@ signals:
     void Seeked(qlonglong position);
 private:
     AppController *m_controller;
+    QString m_trackTitle;
+    quint64 m_trackNumber = 0;
     QElapsedTimer m_positionTime;
     qlonglong m_lastPosition = 0;
 };
@@ -151,6 +166,7 @@ MprisService::MprisService(AppController *controller, QObject *parent)
 
 void MprisService::notifyProperties()
 {
+    const bool trackChanged = m_player->updateTrack();
     const QVariantMap current = m_player->properties();
     QVariantMap changed;
     for (auto it = current.cbegin(); it != current.cend(); ++it) {
@@ -160,10 +176,7 @@ void MprisService::notifyProperties()
     if (changed.isEmpty())
         return;
 
-    const auto title = [](const QVariantMap &properties) {
-        return properties.value(QStringLiteral("Metadata")).toMap().value(QStringLiteral("xesam:title"));
-    };
-    if (changed.contains(QStringLiteral("PlaybackStatus")) || title(current) != title(m_properties))
+    if (changed.contains(QStringLiteral("PlaybackStatus")) || trackChanged)
         m_player->notifyPosition(true);
     m_properties = current;
 
