@@ -294,6 +294,14 @@ void AppController::receiverFinished(int exitCode, QProcess::ExitStatus status)
     emit runningChanged();
 }
 
+void AppController::clearLogs()
+{
+    if (m_logs.isEmpty())
+        return;
+    m_logs.clear();
+    emit logsChanged();
+}
+
 void AppController::appendLog(const QString &line)
 {
     if (line.isEmpty())

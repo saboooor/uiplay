@@ -70,6 +70,7 @@ public:
     Q_INVOKABLE void stopReceiver();
     Q_INVOKABLE void playbackControl(const QString &control);
     Q_INVOKABLE void forgetDevice(const QString &deviceId);
+    Q_INVOKABLE void clearLogs();
 
 signals:
     void settingsChanged();

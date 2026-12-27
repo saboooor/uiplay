@@ -548,10 +548,13 @@ ApplicationWindow {
 
     Dialog {
         id: terminalDialog
+        objectName: "receiverTerminal"
         property string displayedLogs: ""
+        readonly property bool live: visible && !pauseUpdates.checked
 
-        onVisibleChanged: {
-            if (visible)
+        onClosed: pauseUpdates.checked = false
+        onLiveChanged: {
+            if (live)
                 displayedLogs = appController.logs
             else
                 logRefresh.stop()
@@ -561,7 +564,7 @@ ApplicationWindow {
         // snapshot at most once per interval while the terminal is visible.
         Connections {
             target: appController
-            enabled: terminalDialog.visible
+            enabled: terminalDialog.live
             function onLogsChanged() {
                 if (!logRefresh.running)
                     logRefresh.start()
@@ -584,14 +587,49 @@ ApplicationWindow {
             color: root.palette.window
             border.color: root.palette.mid
         }
-        ScrollView {
+        ColumnLayout {
             anchors.fill: parent
-            TextArea {
-                text: terminalDialog.displayedLogs
-                font.family: "monospace"
-                readOnly: true
-                selectByMouse: true
-                wrapMode: TextEdit.NoWrap
+            RowLayout {
+                CheckBox {
+                    id: pauseUpdates
+                    objectName: "pauseUpdates"
+                    text: qsTr("Pause updates")
+                }
+                Item { Layout.fillWidth: true }
+                Button {
+                    id: copyLogs
+                    text: qsTr("Copy all")
+                    icon.name: "edit-copy"
+                    enabled: logOutput.length > 0
+                    onClicked: {
+                        const start = logOutput.selectionStart
+                        const end = logOutput.selectionEnd
+                        logOutput.selectAll()
+                        logOutput.copy()
+                        logOutput.select(start, end)
+                    }
+                }
+                Button {
+                    id: clearLogs
+                    objectName: "clearLogs"
+                    text: qsTr("Clear")
+                    icon.name: "edit-clear"
+                    enabled: terminalDialog.live && logOutput.length > 0
+                    onClicked: appController.clearLogs()
+                }
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                TextArea {
+                    id: logOutput
+                    text: terminalDialog.displayedLogs
+                    textFormat: TextEdit.PlainText
+                    font.family: "monospace"
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.NoWrap
+                }
             }
         }
     }
