@@ -130,7 +130,11 @@ QString AppController::applySettings(const QString &name, const QString &provide
     setReceiverName(trimmedName);
     setProvider(provider);
     stopReceiver();
-    startReceiver();
+    const QString startError = running() ? tr("The previous receiver is still running.") : launchReceiver();
+    if (!startError.isEmpty()) {
+        appendLog(startError);
+        return tr("Settings saved, but the receiver could not restart. %1").arg(startError);
+    }
     return {};
 }
 
@@ -155,34 +159,33 @@ bool AppController::executableAvailable(const QString &name) const
 
 void AppController::startReceiver()
 {
-    if (running())
-        return;
+    if (!running())
+        appendLog(launchReceiver());
+}
 
+QString AppController::launchReceiver()
+{
     QString selected = m_provider;
     if (selected == QStringLiteral("shairport") && !executableAvailable(QStringLiteral("shairport-sync")))
         selected = executableAvailable(QStringLiteral("uxplay")) ? QStringLiteral("uxplay") : QString();
     if (selected == QStringLiteral("uxplay") && !executableAvailable(QStringLiteral("uxplay")))
         selected = executableAvailable(QStringLiteral("shairport-sync")) ? QStringLiteral("shairport") : QString();
-    if (selected.isEmpty()) {
-        appendLog(QStringLiteral("Neither Shairport Sync nor UxPlay is installed."));
-        return;
-    }
+    if (selected.isEmpty())
+        return tr("Neither Shairport Sync nor UxPlay is installed.");
     if (selected != m_provider)
         appendLog(QStringLiteral("Selected provider is unavailable; using %1.").arg(selected));
 
     // A previous process may have exited before removing its DACP credentials.
     QFile::remove(configPath(QStringLiteral("uxplay.dacp")));
     if (selected == QStringLiteral("shairport")) {
-        if (!prepareMetadataPipe())
-            return;
+        const QString pipeError = prepareMetadataPipe();
+        if (!pipeError.isEmpty())
+            return pipeError;
         const QString config = configPath(QStringLiteral("shairport-sync.conf"));
-        QFile file(config);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            appendLog(QStringLiteral("Failed to create Shairport configuration."));
-            return;
-        }
-        file.write("general = {\n  dbus_service_bus = \"session\";\n  mpris_service_bus = \"session\";\n};\n");
-        file.close();
+        QSaveFile file(config);
+        const QByteArray data = "general = {\n  dbus_service_bus = \"session\";\n  mpris_service_bus = \"session\";\n};\n";
+        if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+            return tr("Failed to save the Shairport configuration. %1").arg(file.errorString());
 
         const QString pipe = configPath(QStringLiteral("shairport-metadata"));
         m_metadataReader = new MetadataReader(pipe, this);
@@ -221,10 +224,14 @@ void AppController::startReceiver()
     m_requestedPlaying.reset();
     m_receiver.start();
     if (!m_receiver.waitForStarted(3000)) {
-        appendLog(QStringLiteral("Failed to start receiver: %1").arg(m_receiver.errorString()));
+        const QString error = tr("Failed to start %1. %2").arg(m_receiver.program(), m_receiver.errorString());
+        stopReceiver();
         resetSession();
+        emit runningChanged();
+        return error;
     }
     emit runningChanged();
+    return {};
 }
 
 void AppController::stopReceiver()
@@ -243,23 +250,19 @@ void AppController::restartReceiver()
     applySettings(m_receiverName, m_provider);
 }
 
-bool AppController::prepareMetadataPipe()
+QString AppController::prepareMetadataPipe()
 {
     const QByteArray path = QFile::encodeName(configPath(QStringLiteral("shairport-metadata")));
     struct stat info {};
     if (::stat(path.constData(), &info) == 0) {
         if (S_ISFIFO(info.st_mode))
-            return true;
-        if (!QFile::remove(QString::fromLocal8Bit(path))) {
-            appendLog(QStringLiteral("Could not replace existing metadata path."));
-            return false;
-        }
+            return {};
+        if (!QFile::remove(QString::fromLocal8Bit(path)))
+            return tr("Could not replace the existing Shairport metadata path.");
     }
-    if (::mkfifo(path.constData(), 0600) != 0) {
-        appendLog(QStringLiteral("Failed to create Shairport metadata pipe."));
-        return false;
-    }
-    return true;
+    if (::mkfifo(path.constData(), 0600) != 0)
+        return tr("Failed to create the Shairport metadata pipe.");
+    return {};
 }
 
 void AppController::readStandardOutput()
