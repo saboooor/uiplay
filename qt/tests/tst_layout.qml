@@ -67,8 +67,11 @@ TestCase {
                 verify(progress.visible)
             }
             compare(duration.text, appController.lengthText)
+            // Track and duration changes can move the button on the next layout pass.
+            verify(waitForPolish(player))
             mouseClick(duration)
             compare(duration.text, "−0:42")
+            verify(waitForPolish(player))
             mouseClick(duration)
             compare(duration.text, appController.lengthText)
         }
