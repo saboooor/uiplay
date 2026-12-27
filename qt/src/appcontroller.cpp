@@ -69,6 +69,10 @@ AppController::AppController(QObject *parent) : QObject(parent)
 AppController::~AppController()
 {
     stopReceiver();
+    // Receiver exit kills pending Avahi lookups asynchronously. At shutdown
+    // the event loop is no longer running to reap them before destruction.
+    for (QProcess *resolver : findChildren<QProcess *>(Qt::FindDirectChildrenOnly))
+        resolver->waitForFinished(1000);
 }
 
 bool AppController::running() const
