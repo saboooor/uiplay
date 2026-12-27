@@ -407,7 +407,8 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
         parseReceiverLine(connection);
         line = QStringLiteral("Playback started");
     }
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("prsm")) line = QStringLiteral("Playback resumed");
+    else if (kind == QStringLiteral("ssnc") && (code == QStringLiteral("pres") || code == QStringLiteral("prsm")))
+        line = QStringLiteral("Playback resumed");
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("paus")) line = QStringLiteral("Playback paused");
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("pend")) {
         const QString connection = QStringLiteral("Connection closed for socket shairport");
