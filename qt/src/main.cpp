@@ -1,6 +1,7 @@
 #include "appcontroller.h"
 
 #include <QApplication>
+#include <QIcon>
 #include <QLibraryInfo>
 #include <QQuickStyle>
 #include <QQmlApplicationEngine>
@@ -27,6 +28,8 @@ int main(int argc, char *argv[])
     // KDE's desktop Controls style paints through the active Qt Widgets style.
     // QApplication is therefore required even though UiPlay's UI is Qt Quick.
     QApplication app(argc, argv);
+    // Keep the desktop theme first, including any existing platform fallbacks.
+    QIcon::setFallbackSearchPaths(QIcon::fallbackSearchPaths() << QStringLiteral(":/icons"));
     QApplication::setApplicationName(QStringLiteral("UiPlay"));
     QApplication::setOrganizationName(QStringLiteral("Luminescent"));
     QApplication::setApplicationVersion(QStringLiteral(UIPLAY_VERSION));
