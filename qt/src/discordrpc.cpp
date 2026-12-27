@@ -32,12 +32,14 @@ DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
         m_reconnect.start();
     });
     connect(&m_socket, &QLocalSocket::disconnected, &m_reconnect, qOverload<>(&QTimer::start));
+    // A missing socket can emit errorOccurred while still Connecting. Wait
+    // for Qt to finish closing it before trying the next Discord endpoint.
     connect(&m_socket, &QLocalSocket::errorOccurred, this, [this] {
-        if (m_socket.state() == QLocalSocket::UnconnectedState && ++m_endpoint < 10)
+        if (!m_ready && m_socket.state() == QLocalSocket::UnconnectedState && ++m_endpoint < 10)
             connectDiscord();
         else
             m_reconnect.start();
-    });
+    }, Qt::QueuedConnection);
     connect(controller, &AppController::nowPlayingChanged, this, &DiscordRpc::scheduleActivity);
     connect(controller, &AppController::progressChanged, this, &DiscordRpc::scheduleActivity);
     QTimer::singleShot(0, this, &DiscordRpc::connectDiscord);
