@@ -64,10 +64,10 @@ jobs:
           $env:PATH = "$env:RUNNER_TEMP/UiPlay;$env:PATH"
           dotnet test tests/UiPlay.Tests.csproj -c Release -warnaserror
       - name: Open and close the stopped receiver
+        id: launch
         if: matrix.runtime == 'win-x64'
         run: |
           $log = "$env:RUNNER_TEMP/startup.log"
-          $start = Get-Date
           $app = Start-Process "$env:RUNNER_TEMP/UiPlay/UiPlay.Desktop.exe" -PassThru -RedirectStandardError $log
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(40)
@@ -80,11 +80,13 @@ jobs:
             if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
               throw "UiPlay failed to close cleanly"
             }
-          } catch {
-            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start; Id=1000,1026} -ErrorAction SilentlyContinue |
-              Where-Object Message -Match 'UiPlay.Desktop' | Select-Object -ExpandProperty Message
-            throw
           } finally {
             if (!$app.HasExited) { $app.Kill() }
             Get-Content $log
           }
+      - name: Diagnose WinUI startup failures
+        if: failure() && steps.launch.outcome == 'failure'
+        timeout-minutes: 5
+        run: |
+          Write-Host "Interactive desktop $([Environment]::UserInteractive), session $([Diagnostics.Process]::GetCurrentProcess().SessionId)"
+          npx --yes @microsoft/winappcli@0.9.0 run UiPlay.Desktop.csproj --no-build -c Release --arch x64 --debug-output
