@@ -93,7 +93,11 @@ Quick layout tests can be run separately with Qt 6's
 
 ## Native integrations
 
-- MPRIS metadata, progress, playback state, and controls.
+- MPRIS metadata, progress, playback state, and controls. Desktop clients can
+  use [Raise](https://specifications.freedesktop.org/mpris/latest/Media_Player.html)
+  to bring the existing UiPlay window forward. This restores a minimized
+  player and keeps open settings intact. The window manager decides whether
+  to grant the [focus request](https://doc.qt.io/qt-6/qwindow.html#requestActivate).
 - Discord Rich Presence with track timestamps and remote artwork.
 - Authenticated album-art upload for Discord and MPRIS consumers.
 - DACP controls for Shairport Sync and UxPlay, with Shairport D-Bus fallback.

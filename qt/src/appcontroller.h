@@ -85,6 +85,7 @@ public:
     Q_INVOKABLE void forgetDevice(const QString &deviceId);
 
 signals:
+    void raiseRequested();
     void settingsChanged();
     void nowPlayingChanged();
     void progressChanged();

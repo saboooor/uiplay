@@ -23,17 +23,20 @@ class MprisRootAdaptor final : public QDBusAbstractAdaptor
     Q_PROPERTY(QStringList SupportedUriSchemes READ supportedUriSchemes CONSTANT)
     Q_PROPERTY(QStringList SupportedMimeTypes READ supportedMimeTypes CONSTANT)
 public:
-    explicit MprisRootAdaptor(QObject *parent) : QDBusAbstractAdaptor(parent) {}
+    MprisRootAdaptor(AppController *controller, QObject *parent)
+        : QDBusAbstractAdaptor(parent), m_controller(controller) {}
     bool canQuit() const { return true; }
-    bool canRaise() const { return false; }
+    bool canRaise() const { return true; }
     bool hasTrackList() const { return false; }
     QString identity() const { return QStringLiteral("UiPlay"); }
-    QString desktopEntry() const { return QStringLiteral("uiplay"); }
+    QString desktopEntry() const { return QStringLiteral("ca.saboor.uiplay"); }
     QStringList supportedUriSchemes() const { return {}; }
     QStringList supportedMimeTypes() const { return {}; }
 public slots:
-    void Raise() {}
+    void Raise() { emit m_controller->raiseRequested(); }
     void Quit() { QApplication::quit(); }
+private:
+    AppController *m_controller;
 };
 
 class MprisPlayerAdaptor final : public QDBusAbstractAdaptor
@@ -139,7 +142,7 @@ MprisService::MprisService(AppController *controller, QObject *parent)
     : QObject(parent), m_player(new MprisPlayerAdaptor(controller, this)),
       m_properties(m_player->properties())
 {
-    new MprisRootAdaptor(this);
+    new MprisRootAdaptor(controller, this);
     auto bus = QDBusConnection::sessionBus();
     bus.registerObject(QString::fromLatin1(objectPath), this, QDBusConnection::ExportAdaptors);
     bus.registerService(QString::fromLatin1(serviceName));

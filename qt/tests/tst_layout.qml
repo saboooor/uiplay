@@ -8,6 +8,7 @@ TestCase {
 
     QtObject {
         id: appController
+        signal raiseRequested()
         property string title: ""
         property var devices: []
         readonly property string artist: "Artist"
@@ -54,6 +55,30 @@ TestCase {
         appController.saveError = ""
         appController.saves = 0
         appController.running = true
+    }
+
+    function test_raisePlayer() {
+        player.showMinimized()
+        tryCompare(player, "visibility", Window.Minimized)
+        appController.raiseRequested()
+        tryCompare(player, "visibility", Window.Windowed, 500)
+        player.showMaximized()
+        tryCompare(player, "visibility", Window.Maximized)
+        player.showMinimized()
+        tryCompare(player, "visibility", Window.Minimized)
+        appController.raiseRequested()
+        tryCompare(player, "visibility", Window.Maximized, 500)
+        player.showNormal()
+
+        const dialog = findChild(player, "settingsDialog")
+        dialog.open()
+        tryCompare(dialog, "opened", true)
+        const name = findChild(dialog, "receiverName")
+        name.text = "Unsaved room"
+        appController.raiseRequested()
+        verify(dialog.opened)
+        compare(name.text, "Unsaved room")
+        compare(appController.saves, 0)
     }
 
     function test_settings_data() {

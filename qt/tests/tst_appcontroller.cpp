@@ -257,6 +257,20 @@ private slots:
         QVERIFY(app.logs().size() <= 100000);
     }
 
+    void mprisRaiseRequestsTheExistingWindow()
+    {
+        QVERIFY(writeFile(settings, R"({"DiscordEnabled":false})"));
+        AppController app;
+        QSignalSpy requests(&app, &AppController::raiseRequested);
+        for (auto *adaptor : app.findChildren<QDBusAbstractAdaptor *>()) {
+            if (adaptor->metaObject()->indexOfProperty("CanRaise") < 0)
+                continue;
+            QVERIFY(adaptor->property("CanRaise").toBool());
+            QVERIFY(QMetaObject::invokeMethod(adaptor, "Raise"));
+        }
+        QCOMPARE(requests.size(), 1);
+    }
+
     void mprisTrackChanges()
     {
         QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,

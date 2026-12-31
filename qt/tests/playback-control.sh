@@ -44,6 +44,14 @@ for ((i = 0; i < 160; ++i)); do
 done
 [[ "$(status)" == 's "Playing"' ]]
 
+# Desktop shells use this ID to find the installed launcher and send a
+# Raise request to the existing player window.
+root=(org.mpris.MediaPlayer2.UiPlay /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2)
+[[ "$(busctl --user --timeout=1s get-property "${root[@]}" DesktopEntry)" == 's "ca.saboor.uiplay"' ]]
+[[ "$(busctl --user --timeout=1s get-property "${root[@]}" CanRaise)" == 'b true' ]]
+busctl --user --timeout=1s call "${root[@]}" Raise
+[[ "$(status)" == 's "Playing"' ]]
+
 # Both the control and a separate property read must complete while the
 # resolver is still waiting, before the three-second discovery timeout.
 busctl --user --timeout=1s call "${player[@]}" Next
@@ -53,7 +61,7 @@ for ((i = 0; i < 50; ++i)); do
 done
 [[ -e "$work/resolving" ]]
 [[ "$(status)" == 's "Playing"' ]]
-busctl --user --timeout=1s call org.mpris.MediaPlayer2.UiPlay /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Quit
+busctl --user --timeout=1s call "${root[@]}" Quit
 wait "$app"
 app=
 TEST

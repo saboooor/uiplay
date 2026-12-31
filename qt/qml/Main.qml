@@ -20,6 +20,23 @@ ApplicationWindow {
     onDevicePanelOpenChanged: Qt.callLater(mainPage.revealPanel)
     palette.highlight: appController.accentColor
 
+    // A media-key client can ask to see this window again. Restoring it
+    // should preserve both the previous window mode and any open dialog.
+    property int restoreVisibility: Window.Windowed
+    onVisibilityChanged: {
+        if (visibility === Window.Windowed || visibility === Window.Maximized || visibility === Window.FullScreen)
+            restoreVisibility = visibility
+    }
+    Connections {
+        target: appController
+        function onRaiseRequested() {
+            if (!root.visible || root.visibility === Window.Minimized)
+                root.visibility = root.restoreVisibility
+            root.raise()
+            root.requestActivate()
+        }
+    }
+
     // Song and device names can contain literal markup.
     component MetadataLabel: Label {
         textFormat: Text.PlainText
