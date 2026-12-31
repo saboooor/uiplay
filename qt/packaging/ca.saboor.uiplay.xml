@@ -5,6 +5,7 @@
   <summary>AirPlay receiver with native media integration</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>LicenseRef-proprietary</project_license>
+  <url type="homepage">https://github.com/saboooor/uiplay</url>
   <description>
     <p>UiPlay wraps UxPlay or Shairport Sync in a native Qt interface and publishes playback metadata through MPRIS and Discord Rich Presence.</p>
   </description>

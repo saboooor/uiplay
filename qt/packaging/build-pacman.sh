@@ -22,7 +22,7 @@ printf '%s\n' \
   "pkgbase = uiplay-qt" \
   "pkgver = ${version}-1" \
   'pkgdesc = Native AirPlay receiver with MPRIS and Discord Rich Presence' \
-  'url = https://github.com/LuminescentDev/UiPlay' \
+  'url = https://github.com/saboooor/uiplay' \
   "builddate = ${build_date}" \
   'packager = UiPlay GitHub Actions' \
   "size = ${installed_size}" \
