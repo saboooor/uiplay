@@ -1,4 +1,5 @@
 #include "appcontroller.h"
+#include "discordrpc.h"
 
 #include <QDBusAbstractAdaptor>
 #include <QDBusObjectPath>
@@ -116,6 +117,14 @@ class AppControllerTest final : public QObject
                 return adaptor;
         }
         return nullptr;
+    }
+
+    static QByteArray discordFrame(quint32 opcode, const QByteArray &payload)
+    {
+        QByteArray header(8, '\0');
+        qToLittleEndian(opcode, header.data());
+        qToLittleEndian(quint32(payload.size()), header.data() + 4);
+        return header + payload;
     }
 
     static void readFrame(QLocalSocket *socket, quint32 opcode, QJsonObject &frame)
@@ -558,6 +567,124 @@ private slots:
         }
     }
 
+    void discordHandshakeFallback_data()
+    {
+        QTest::addColumn<bool>("sendClose");
+        QTest::newRow("rejected") << true;
+        QTest::newRow("disconnected") << false;
+    }
+
+    void discordHandshakeFallback()
+    {
+        QFETCH(bool, sendClose);
+        QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":true,
+                                       "ArtworkUploadsEnabled":false})"));
+        QLocalServer first, second;
+        QVERIFY(first.listen(home.filePath("discord-ipc-0")));
+        // Leave a gap so connection failures are covered as well.
+        QVERIFY(second.listen(home.filePath("discord-ipc-2")));
+        AppController app;
+        metadata(app, "minm", "Fixture track", "core");
+        QTRY_VERIFY(first.hasPendingConnections());
+        auto *rejected = first.nextPendingConnection();
+        QJsonObject frame;
+        readFrame(rejected, 0, frame);
+        if (sendClose)
+            rejected->write(discordFrame(2, "{}"));
+        else
+            rejected->disconnectFromServer();
+        QTRY_VERIFY_WITH_TIMEOUT(second.hasPendingConnections(), 800);
+        auto *accepted = second.nextPendingConnection();
+        readFrame(accepted, 0, frame);
+        QCOMPARE(frame.value("v").toInt(), 1);
+        accepted->write(discordFrame(1, R"({"evt":"READY"})"));
+        readFrame(accepted, 1, frame);
+        QCOMPARE(frame.value("args").toObject().value("activity").toObject().value("details"), "Fixture track");
+        QVERIFY(!first.hasPendingConnections());
+    }
+
+    void discordIncompleteHandshake()
+    {
+        QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,
+                                       "ArtworkUploadsEnabled":false})"));
+        QLocalServer stalled, ready;
+        QVERIFY(stalled.listen(home.filePath("discord-ipc-0")));
+        QVERIFY(ready.listen(home.filePath("discord-ipc-1")));
+        AppController app;
+        DiscordRpc rpc(&app, nullptr, 400);
+        metadata(app, "minm", "Previous", "core");
+        QTRY_VERIFY(stalled.hasPendingConnections());
+        auto *first = stalled.nextPendingConnection();
+        QJsonObject frame;
+        readFrame(first, 0, frame);
+        const auto readyFrame = discordFrame(1, R"({"evt":"READY"})");
+        first->write(readyFrame.chopped(1));
+        metadata(app, "minm", "Current", "core");
+        QTRY_VERIFY_WITH_TIMEOUT(ready.hasPendingConnections(), 1500);
+        QTRY_COMPARE(first->state(), QLocalSocket::UnconnectedState);
+        QCOMPARE(first->bytesAvailable(), 0);
+        auto *second = ready.nextPendingConnection();
+        readFrame(second, 0, frame);
+
+        // A partial header and a PING are permitted before READY.
+        const auto ping = discordFrame(3, R"({"id":42})");
+        second->write(ping.left(4));
+        QTest::qWait(15);
+        QCOMPARE(second->bytesAvailable(), 0);
+        second->write(ping.mid(4) + readyFrame);
+        readFrame(second, 4, frame);
+        QCOMPARE(frame.value("id").toInt(), 42);
+        readFrame(second, 1, frame);
+        QCOMPARE(frame.value("args").toObject().value("activity").toObject().value("details"), "Current");
+    }
+
+    void discordRestartsOnAnEarlierEndpoint()
+    {
+        QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,
+                                       "ArtworkUploadsEnabled":false})"));
+        QLocalServer last, first;
+        QVERIFY(last.listen(home.filePath("discord-ipc-9")));
+        AppController app;
+        DiscordRpc rpc(&app, nullptr, 300);
+        metadata(app, "minm", "Current", "core");
+        QTRY_VERIFY(last.hasPendingConnections());
+        auto *old = last.nextPendingConnection();
+        QJsonObject frame;
+        readFrame(old, 0, frame);
+        const auto ready = discordFrame(1, R"({"evt":"READY"})");
+        old->write(ready);
+        readFrame(old, 1, frame);
+        QVERIFY(first.listen(home.filePath("discord-ipc-0")));
+        old->disconnectFromServer();
+        QTRY_VERIFY_WITH_TIMEOUT(first.hasPendingConnections(), 1200);
+        auto *active = first.nextPendingConnection();
+        readFrame(active, 0, frame);
+        active->write(ready);
+        readFrame(active, 1, frame);
+        QCOMPARE(frame.value("args").toObject().value("activity").toObject().value("details"), "Current");
+        QVERIFY(!last.hasPendingConnections());
+    }
+
+    void discordWaitsBetweenFullScans()
+    {
+        QVERIFY(writeFile(settings, R"({"DiscordEnabled":false})"));
+        QLocalServer server;
+        QVERIFY(server.listen(home.filePath("discord-ipc-0")));
+        AppController app;
+        DiscordRpc rpc(&app, nullptr, 350);
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *peer = server.nextPendingConnection();
+        QJsonObject frame;
+        readFrame(peer, 0, frame);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        peer->disconnectFromServer();
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 1500);
+        // Allow timer coalescing but reject an immediate retry loop.
+        QVERIFY(elapsed.elapsed() >= 250);
+        readFrame(server.nextPendingConnection(), 0, frame);
+    }
+
     void liveControls()
     {
         QVERIFY(writeFile(settings, R"({"Provider":"uxplay","VisualizerEnabled":false,
@@ -588,11 +715,7 @@ private slots:
             QJsonObject frame;
             readFrame(socket, 0, frame);
             QCOMPARE(frame.value("v").toInt(), 1);
-            const QByteArray ready = R"({"evt":"READY"})";
-            QByteArray header(8, '\0');
-            qToLittleEndian<quint32>(1, header.data());
-            qToLittleEndian<quint32>(ready.size(), header.data() + 4);
-            socket->write(header + ready);
+            socket->write(discordFrame(1, R"({"evt":"READY"})"));
             readFrame(socket, 1, frame);
             QCOMPARE(frame.value("args").toObject().value("activity").toObject().value("details"), "Sample");
 

@@ -10,17 +10,18 @@
 #include <QtEndian>
 
 static constexpr auto discordApplicationId = "1397877327622311997";
+static constexpr int endpointCount = 10;
 static constexpr qint64 headerSize = 8;
 static constexpr qint64 maxPayload = 1024 * 1024;
 
-DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
-    : QObject(parent), m_controller(controller)
+DiscordRpc::DiscordRpc(AppController *controller, QObject *parent, int retryMs)
+    : QObject(parent), m_controller(controller), m_retryMs(retryMs)
 {
     // Receivers deliver title, artist, album and progress as separate events.
     m_activityTimer.setSingleShot(true);
     m_activityTimer.setInterval(100);
     connect(&m_activityTimer, &QTimer::timeout, this, &DiscordRpc::updateActivity);
-    m_reconnect.setInterval(10000);
+    m_reconnect.setSingleShot(true);
     m_socket.setReadBufferSize(headerSize + maxPayload);
     connect(&m_socket, &QLocalSocket::readyRead, this, &DiscordRpc::readFrames);
     connect(&m_reconnect, &QTimer::timeout, this, &DiscordRpc::connectDiscord);
@@ -28,23 +29,25 @@ DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
         m_lastActivity = QJsonValue::Null;
         sendFrame(0, QJsonObject{{QStringLiteral("v"), 1},
                                  {QStringLiteral("client_id"), QString::fromLatin1(discordApplicationId)}});
-        // A connected peer may never finish the READY frame.
-        m_reconnect.start();
     });
-    connect(&m_socket, &QLocalSocket::disconnected, &m_reconnect, qOverload<>(&QTimer::start));
-    connect(&m_socket, &QLocalSocket::errorOccurred, this, [this] {
-        if (m_socket.state() == QLocalSocket::UnconnectedState && ++m_endpoint < 10)
-            connectDiscord();
-        else
-            m_reconnect.start();
+    connect(&m_socket, &QLocalSocket::stateChanged, this, [this](QLocalSocket::LocalSocketState state) {
+        if (state != QLocalSocket::UnconnectedState)
+            return;
+        // A listener can accept the socket but fail the handshake. Move on
+        // just as for a missing endpoint, once per connection attempt.
+        const bool tryNext = !m_ready && m_endpoint + 1 < endpointCount;
+        m_ready = false;
+        m_endpoint = tryNext ? m_endpoint + 1 : 0;
+        m_reconnect.start(tryNext ? 0 : m_retryMs);
     });
     connect(controller, &AppController::nowPlayingChanged, this, &DiscordRpc::scheduleActivity);
     connect(controller, &AppController::progressChanged, this, &DiscordRpc::scheduleActivity);
-    QTimer::singleShot(0, this, &DiscordRpc::connectDiscord);
+    m_reconnect.start(0);
 }
 
 DiscordRpc::~DiscordRpc()
 {
+    m_socket.disconnect(this);
     // Clear any published presence before closing the IPC connection.
     if (m_ready && m_socket.state() == QLocalSocket::ConnectedState && !m_lastActivity.isNull()) {
         publishActivity(QJsonValue::Null);
@@ -54,17 +57,19 @@ DiscordRpc::~DiscordRpc()
 
 void DiscordRpc::connectDiscord()
 {
-    if (!m_ready && m_socket.state() == QLocalSocket::ConnectedState)
-        m_socket.abort();
-    if (m_socket.state() != QLocalSocket::UnconnectedState)
+    if (m_ready)
         return;
-    if (m_endpoint >= 10)
-        m_endpoint = 0;
+    if (m_socket.state() != QLocalSocket::UnconnectedState) {
+        // The deadline covers both connecting and receiving a complete READY.
+        // The transition to UnconnectedState schedules the next endpoint.
+        m_socket.abort();
+        return;
+    }
     QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
     if (runtime.isEmpty())
         runtime = QDir::tempPath();
     const QString path = runtime + QStringLiteral("/discord-ipc-%1").arg(m_endpoint);
-    m_ready = false;
+    m_reconnect.start(m_retryMs);
     m_socket.connectToServer(path);
 }
 

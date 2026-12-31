@@ -11,7 +11,7 @@ class DiscordRpc final : public QObject
 {
     Q_OBJECT
 public:
-    explicit DiscordRpc(AppController *controller, QObject *parent = nullptr);
+    explicit DiscordRpc(AppController *controller, QObject *parent = nullptr, int retryMs = 10000);
     ~DiscordRpc() override;
 
 private:
@@ -23,6 +23,7 @@ private:
     void publishActivity(const QJsonValue &current);
     QJsonValue activity() const;
     AppController *m_controller;
+    const int m_retryMs;
     QLocalSocket m_socket;
     bool m_ready = false;
     QTimer m_reconnect;

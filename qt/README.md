@@ -53,7 +53,9 @@ independent and default to the existing behavior when no value is saved.
   it off stops `parec` and hides the bars.
 - **Show the current track on Discord** shares track details and available
   remote artwork with the local Discord client. Turning it off clears the
-  activity and disconnects.
+  activity and disconnects. If a local Discord listener disconnects, rejects
+  the connection or fails to finish its handshake within ten seconds, UiPlay
+  tries the next endpoint. It waits ten seconds between full scans.
 - **Upload new cover art** sends cover images and the sender's device ID
   to UiPlay's CDN when credentials are available, even with Discord off.
   Turning it off cancels outstanding requests and keeps local art available
