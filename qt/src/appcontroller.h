@@ -98,7 +98,6 @@ private:
     struct PlaybackRequest {
         QString command;
         QString method;
-        QString device;
         quint64 session;
         bool playing;
         quint64 toggleId = 0;
@@ -141,7 +140,6 @@ private:
     QString m_activeRemote;
     quint64 m_receiverSession = 0;
     quint64 m_toggleId = 0;
-    QString m_toggleDevice;
     std::optional<bool> m_requestedPlaying;
     QByteArray m_stdoutBuffer;
     quint64 m_artRevision = 0;
