@@ -113,7 +113,8 @@ private:
     void sanitizeAppImageEnvironment();
     void resetSession();
     bool executableAvailable(const QString &name) const;
-    bool prepareMetadataPipe();
+    QString launchReceiver();
+    QString prepareMetadataPipe();
     QString writeSettings(const QString &name, const QString &provider);
     QString configPath(const QString &file = {}) const;
     void setPlaying(bool playing);
