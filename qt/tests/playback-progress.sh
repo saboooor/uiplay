@@ -49,7 +49,10 @@ progress 0:003
 echo 'audio progress (min:sec): 0:10; remaining: 0:60; track length 1:00' >&3
 echo 'audio progress (min:sec): 0:11; remaining: 2:00; track length 1:00' >&3
 echo 'audio progress (min:sec): 0:12; remaining: 0:48; track length 1:00x' >&3
-echo 'Playback paused' >&3
+# The tail of an oversized diagnostic must not become a progress event.
+printf '%110000s' 'x' >&3
+progress 0:12
+printf 'Playback paused\r' >&3
 expect_property PlaybackStatus 's "Paused"'
 expect_property Position 'x 1000000'
 

@@ -88,6 +88,7 @@ private slots:
     void handleMetadata(const QString &kind, const QString &code, const QByteArray &data);
 
 private:
+    void readReceiverLines(QByteArray data, QProcess::ProcessChannel channel);
     void appendLog(const QString &line);
     void parseReceiverLine(const QString &line);
     void setCurrentDeviceId(const QString &id);
@@ -143,7 +144,14 @@ private:
     quint64 m_toggleId = 0;
     QString m_toggleDevice;
     std::optional<bool> m_requestedPlaying;
-    QByteArray m_stdoutBuffer;
+    struct OutputLine {
+        QByteArray bytes;
+        bool discarding = false;
+
+        void clear() { bytes.clear(); discarding = false; }
+    };
+    OutputLine m_stdoutBuffer;
+    OutputLine m_stderrBuffer;
     quint64 m_artRevision = 0;
     QString m_remoteAlbumArt;
     QColor m_accentColor;
