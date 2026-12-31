@@ -35,6 +35,7 @@ class AppController final : public QObject
     Q_PROPERTY(QString lengthText READ lengthText NOTIFY progressChanged)
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     Q_PROPERTY(QString logs READ logs NOTIFY logsChanged)
+    Q_PROPERTY(QString activeProvider READ activeProvider NOTIFY runningChanged)
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
 
 public:
@@ -55,6 +56,7 @@ public:
     QString lengthText() const;
     QVariantList devices() const { return m_devices; }
     QString logs() const { return m_logs; }
+    QString activeProvider() const { return running() ? m_activeProvider : QString(); }
     bool running() const;
     bool playing() const { return m_playing; }
     QVariantList visualizerLevels() const;
@@ -125,6 +127,7 @@ private:
     MetadataReader *m_metadataReader = nullptr;
     QString m_receiverName = QStringLiteral("UiPlay");
     QString m_provider = QStringLiteral("shairport");
+    QString m_activeProvider;
     QString m_title;
     QString m_artist;
     QString m_album;
