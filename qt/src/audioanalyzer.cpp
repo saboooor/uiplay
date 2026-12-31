@@ -40,7 +40,11 @@ AudioAnalyzer::AudioAnalyzer(QObject *parent) : QObject(parent)
         m_bandPeaks.append(0.001);
     }
     connect(&m_capture, &QProcess::readyReadStandardOutput, this, &AudioAnalyzer::consumeAudio);
-    connect(&m_capture, &QProcess::finished, this, &AudioAnalyzer::setSilent);
+    connect(&m_capture, &QProcess::finished, this, &AudioAnalyzer::captureFinished);
+    connect(&m_capture, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            captureFinished();
+    });
     connect(&m_analysis, &QFutureWatcherBase::finished, this, [this] {
         const bool current = m_analysisState == AnalysisState::Pending;
         m_analysisState = AnalysisState::Idle;
@@ -67,6 +71,11 @@ AudioAnalyzer::~AudioAnalyzer()
 
 void AudioAnalyzer::start()
 {
+    // A quick resume can arrive before the old process has exited.
+    if (m_stopAction != StopAction::None) {
+        m_stopAction = StopAction::Restart;
+        return;
+    }
     if (m_capture.state() != QProcess::NotRunning)
         return;
 
@@ -87,6 +96,23 @@ void AudioAnalyzer::start()
     }
     m_buffer.clear();
     m_capture.start(program, arguments);
+}
+
+void AudioAnalyzer::stop()
+{
+    if (m_capture.state() == QProcess::NotRunning)
+        return;
+    m_stopAction = StopAction::Stop;
+    m_capture.kill();
+}
+
+void AudioAnalyzer::captureFinished()
+{
+    const bool restart = m_stopAction == StopAction::Restart;
+    m_stopAction = StopAction::None;
+    setSilent();
+    if (restart)
+        start();
 }
 
 void AudioAnalyzer::consumeAudio()

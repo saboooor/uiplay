@@ -63,6 +63,7 @@ public:
     void setReceiverName(const QString &value);
     void setProvider(const QString &value);
 
+    Q_INVOKABLE void setVisualizerActive(bool active);
     Q_INVOKABLE void saveSettings();
     Q_INVOKABLE QString applySettings(const QString &name, const QString &provider);
     Q_INVOKABLE void startReceiver();

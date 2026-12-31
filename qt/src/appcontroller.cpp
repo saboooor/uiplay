@@ -63,7 +63,6 @@ AppController::AppController(QObject *parent) : QObject(parent)
     m_audioAnalyzer = new AudioAnalyzer(this);
     connect(m_audioAnalyzer, &AudioAnalyzer::levelsChanged,
             this, &AppController::visualizerLevelsChanged);
-    m_audioAnalyzer->start();
 }
 
 AppController::~AppController()
@@ -79,6 +78,14 @@ bool AppController::running() const
 QVariantList AppController::visualizerLevels() const
 {
     return m_audioAnalyzer ? m_audioAnalyzer->levels() : QVariantList(12, 0.0);
+}
+
+void AppController::setVisualizerActive(bool active)
+{
+    if (active)
+        m_audioAnalyzer->start();
+    else
+        m_audioAnalyzer->stop();
 }
 
 void AppController::setReceiverName(const QString &value)
