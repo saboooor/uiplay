@@ -7,10 +7,12 @@ export async function execute(
   match: RegExpMatchArray,
   UiPlayStore: UiPlayStoreType
 ) {
+  const request = ++cache.artRequest;
   try {
     const albumArt = await readFile('uiplay/albumart.png', {
       baseDir: BaseDirectory.Config,
     });
+    if (request !== cache.artRequest || !albumArt.length) return;
 
     // Deduplicate: Only upload if the art is different from the last one we processed
     const isNewArt =

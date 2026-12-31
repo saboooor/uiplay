@@ -5,7 +5,15 @@ import regexes from './events/index';
 export const cache = {
   DeviceID: '',
   lastArt: null as Uint8Array | null,
+  artRequest: 0,
 };
+
+export function clearPlayback(store: UiPlayStoreType) {
+  store.NowPlaying = undefined;
+  cache.DeviceID = '';
+  cache.lastArt = null;
+  ++cache.artRequest;
+}
 
 export const listenToUxPlayOutput = (
   event: Event<string>,
