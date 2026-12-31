@@ -6,6 +6,7 @@
 
 #include <QBuffer>
 #include <QDBusConnection>
+#include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QCoreApplication>
@@ -411,6 +412,15 @@ void AppController::appendLog(const QString &line)
     emit logsChanged();
 }
 
+static void markDisconnected(QVariant &entry)
+{
+    auto device = entry.toMap();
+    device[QStringLiteral("connected")] = false;
+    device.remove(QStringLiteral("socket"));
+    device.remove(QStringLiteral("format"));
+    entry = device;
+}
+
 void AppController::parseReceiverLine(const QString &line)
 {
     auto capture = [&line](const char *pattern) {
@@ -511,13 +521,11 @@ void AppController::parseReceiverLine(const QString &line)
             if (device.value(QStringLiteral("socket")).toString() == match.captured(1)) {
                 if (device.value(QStringLiteral("deviceId")).toString() == m_currentDeviceId)
                     current = true;
-                device[QStringLiteral("connected")] = false;
-                device.remove(QStringLiteral("socket"));
-                entry = device;
+                markDisconnected(entry);
             }
         }
         if (current)
-            setCurrentDeviceId({});
+            clearSender();
         if (m_socket == match.captured(1))
             m_socket.clear();
         emit devicesChanged();
@@ -546,25 +554,23 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asar")) line = QStringLiteral("Artist: %1").arg(value);
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asal")) line = QStringLiteral("Album: %1").arg(value);
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asgn")) line = QStringLiteral("Genre: %1").arg(value);
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("cdid")) setCurrentDeviceId(value);
+    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("cdid")) {
+        if (!m_currentDeviceId.isEmpty() && value != m_currentDeviceId)
+            disconnectShairportSender();
+        setCurrentDeviceId(value);
+    }
     else if (kind == QStringLiteral("ssnc") && (code == QStringLiteral("clip") || code == QStringLiteral("conn"))) m_clientIp = value;
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("dapo")) m_dacpPort = value.toUShort();
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("acre")) m_activeRemote = value;
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("snam")) { updateDevice(m_currentDeviceId, value); return; }
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("snua")) line = QStringLiteral("Client identified as User-Agent: %1").arg(value);
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("pbeg")) {
-        const QString connection = QStringLiteral("Accepted Shairport client on socket shairport");
-        appendLog(connection);
-        parseReceiverLine(connection);
-        line = QStringLiteral("Playback started");
-    }
+    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("pbeg")) line = QStringLiteral("Playback started");
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("prsm")) line = QStringLiteral("Playback resumed");
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("paus")) line = QStringLiteral("Playback paused");
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("pend")) {
-        const QString connection = QStringLiteral("Connection closed for socket shairport");
-        appendLog(connection);
-        parseReceiverLine(connection);
-        line = QStringLiteral("Playback ended");
+        appendLog(QStringLiteral("Playback ended"));
+        disconnectShairportSender();
+        return;
     }
     else if (code == QStringLiteral("asfm")) line = QStringLiteral("start audio connection, format %1").arg(value);
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("prgr")) {
@@ -598,14 +604,27 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
 
 void AppController::setCurrentDeviceId(const QString &id)
 {
-    if (!id.isEmpty() && id == m_currentDeviceId)
+    if (id == m_currentDeviceId)
         return;
     // A device ID can arrive after its first metadata. Only discard a known
     // previous sender's track when switching devices.
     if (!m_currentDeviceId.isEmpty())
-        clearPlayback();
+        clearSender();
     m_currentDeviceId = id;
-    m_authToken.clear();
+}
+
+void AppController::disconnectShairportSender()
+{
+    // Shairport reports one active sender. Its name and ID are optional and
+    // may arrive before playback begins, independently of a device-list row.
+    for (QVariant &entry : m_devices) {
+        if (entry.toMap().value(QStringLiteral("deviceId")).toString() == m_currentDeviceId) {
+            markDisconnected(entry);
+            emit devicesChanged();
+            break;
+        }
+    }
+    clearSender();
 }
 
 void AppController::updateDevice(const QString &id, const QString &name)
@@ -728,24 +747,27 @@ void AppController::resetSession()
     m_sessionDir.reset();
     m_stdoutBuffer = {};
     m_stderrBuffer = {};
+    for (auto &entry : m_devices)
+        markDisconnected(entry);
+    if (!m_devices.isEmpty())
+        emit devicesChanged();
+    m_socket.clear();
+    clearSender();
+}
+
+void AppController::clearSender()
+{
     for (QNetworkReply *reply : m_dacpNetwork.findChildren<QNetworkReply *>()) {
-        // An old control failure must not trigger a fallback on a new receiver.
+        // An old control failure must not trigger a fallback for a new sender.
         disconnect(reply, nullptr, this, nullptr);
         reply->abort();
         reply->deleteLater();
     }
     m_authToken.clear();
     m_currentDeviceId.clear();
-    for (QVariant &entry : m_devices) {
-        QVariantMap device = entry.toMap();
-        device[QStringLiteral("connected")] = false;
-        device.remove(QStringLiteral("socket"));
-        entry = device;
-    }
-    if (!m_devices.isEmpty())
-        emit devicesChanged();
-    m_socket.clear();
-    m_clientIp.clear(); m_dacpPort = 0; m_activeRemote.clear();
+    m_clientIp.clear();
+    m_dacpPort = 0;
+    m_activeRemote.clear();
     clearPlayback();
 }
 
@@ -916,6 +938,13 @@ void AppController::finishToggle(const PlaybackRequest &request)
 
 void AppController::sendDbusControl(const PlaybackRequest &request, bool legacy)
 {
+    const auto bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) {
+        appendLog(tr("Playback control failed: %1").arg(bus.lastError().message()));
+        finishToggle(request);
+        return;
+    }
+
     const auto message = legacy
         ? QDBusMessage::createMethodCall(QStringLiteral("org.gnome.ShairportSync"),
             QStringLiteral("/org/gnome/ShairportSync"), QStringLiteral("org.gnome.ShairportSync.RemoteControl"),
@@ -923,7 +952,7 @@ void AppController::sendDbusControl(const PlaybackRequest &request, bool legacy)
         : QDBusMessage::createMethodCall(QStringLiteral("org.mpris.MediaPlayer2.ShairportSync"),
             QStringLiteral("/org/mpris/MediaPlayer2"), QStringLiteral("org.mpris.MediaPlayer2.Player"),
             request.method);
-    auto *call = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message, 2000), this);
+    auto *call = new QDBusPendingCallWatcher(bus.asyncCall(message, 2000), this);
     connect(call, &QDBusPendingCallWatcher::finished, this, [this, request, legacy, call] {
         call->deleteLater();
         if (shouldContinue(request))
@@ -933,13 +962,13 @@ void AppController::sendDbusControl(const PlaybackRequest &request, bool legacy)
 
 void AppController::handleDbusReply(const PlaybackRequest &request, bool legacy, const QDBusMessage &reply)
 {
-    if (!legacy && reply.type() == QDBusMessage::ErrorMessage) {
+    if (!legacy && reply.type() != QDBusMessage::ReplyMessage) {
         sendDbusControl(request, true);
         return;
     }
     const auto &method = request.method;
-    if (reply.type() == QDBusMessage::ErrorMessage)
-        appendLog(QStringLiteral("Playback control failed: %1").arg(reply.errorMessage()));
+    if (reply.type() != QDBusMessage::ReplyMessage)
+        appendLog(tr("Playback control failed: %1").arg(reply.errorMessage()));
     else if (method == QStringLiteral("PlayPause")) {
         setPlaying(!m_playing);
     }

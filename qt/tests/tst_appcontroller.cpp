@@ -12,6 +12,9 @@
 #include <QNetworkReply>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QUrlQuery>
 #include <QTest>
 #include <QtEndian>
 
@@ -126,6 +129,13 @@ class AppControllerTest final : public QObject
         QVERIFY(!frame.isEmpty());
     }
 
+public:
+    static void initMain()
+    {
+        // The application may acquire the session bus before initTestCase runs.
+        qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null");
+    }
+
 private slots:
     void initTestCase()
     {
@@ -133,7 +143,6 @@ private slots:
         const auto root = QFile::encodeName(home.path());
         for (const char *key : {"HOME", "PATH", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"})
             qputenv(key, root);
-        qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=" + root + "/no-session-bus");
         qunsetenv("FLATPAK_ID");
         qunsetenv("APPDIR");
         QVERIFY(QDir().mkdir(home.filePath("uiplay")));
@@ -329,6 +338,102 @@ private slots:
         QCOMPARE(app.progressSeconds(), 0);
         QCOMPARE(app.lengthSeconds(), 0);
         QCOMPARE(seeks.size(), 1);
+    }
+
+    void shairportDeviceBeforePlayback()
+    {
+        QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,
+                                       "ArtworkUploadsEnabled":false})"));
+        AppController app;
+        // Shairport can identify the sender before the playback-begin event.
+        metadata(app, "cdid", "first");
+        metadata(app, "snam", "Office");
+        metadata(app, "snua", "Fixture");
+        metadata(app, "pbeg", {});
+        metadata(app, "asfm", "PCM", "core");
+        QCOMPARE(app.devices().size(), 1);
+        const auto active = app.devices().first().toMap();
+        QVERIFY(active.value("connected").toBool());
+        QCOMPARE(active.value("format").toString(), "PCM");
+        metadata(app, "pend", {});
+        const auto offline = app.devices().first().toMap();
+        QVERIFY(!offline.value("connected").toBool());
+        QVERIFY(!offline.contains("socket"));
+        QVERIFY(!offline.contains("format"));
+        QCOMPARE(offline.value("name").toString(), "Office");
+    }
+
+    void shairportEndWithoutDeviceName()
+    {
+        QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,
+                                       "ArtworkUploadsEnabled":true})"));
+        qputenv("UIPLAY_APP_SECRET", "test-only");
+        ArtNetwork network;
+        QVERIFY(script("shairport-sync", "exec /bin/sleep 30\n"));
+        AppController app(nullptr, &network);
+        app.startReceiver();
+        QVERIFY(app.running());
+        metadata(app, "pbeg", {});
+        metadata(app, "cdid", "first");
+        metadata(app, "minm", "Previous", "core");
+        metadata(app, "pend", {});
+        QVERIFY(app.title().isEmpty());
+
+        // The next sender's artwork and title can precede its device ID.
+        metadata(app, "pbeg", {});
+        metadata(app, "minm", "Next", "core");
+        const QByteArray cover = "P6\n1 1\n255\nabc";
+        metadata(app, "PICT", cover);
+        QVERIFY(!app.albumArt().isEmpty());
+        QVERIFY(network.requests.isEmpty());
+        metadata(app, "cdid", "second");
+        QCOMPARE(app.title(), "Next");
+        metadata(app, "PICT", cover);
+        QCOMPARE(network.requests.size(), 1);
+        QCOMPARE(QUrlQuery(network.requests.first()->url()).queryItemValue("device_id"), "second");
+    }
+
+    void shairportControlsStayWithTheirSender()
+    {
+        QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,
+                                       "ArtworkUploadsEnabled":false})"));
+        QVERIFY(script("shairport-sync", "exec /bin/sleep 30\n"));
+        QTcpServer endpoint;
+        QVERIFY(endpoint.listen(QHostAddress::LocalHost));
+        AppController app;
+        app.startReceiver();
+        QVERIFY(app.running());
+        metadata(app, "pbeg", {});
+        metadata(app, "cdid", "first");
+        metadata(app, "snam", "Office");
+        metadata(app, "clip", "127.0.0.1");
+        metadata(app, "acre", "test-remote");
+        metadata(app, "dapo", QByteArray::number(endpoint.serverPort()));
+        metadata(app, "minm", "First", "core");
+        app.playbackControl("next");
+        QTRY_VERIFY(endpoint.hasPendingConnections());
+        auto *socket = endpoint.nextPendingConnection();
+        QTRY_VERIFY(socket->canReadLine());
+        QVERIFY(socket->readLine().startsWith("GET /ctrl-int/1/nextitem "));
+        socket->write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+        socket->disconnectFromHost();
+
+        metadata(app, "pend", {});
+        metadata(app, "pbeg", {});
+        metadata(app, "cdid", "second");
+        metadata(app, "minm", "Second", "core");
+        app.playbackControl("next");
+        // No DACP address has been supplied by the second sender.
+        QTRY_VERIFY_WITH_TIMEOUT(app.logs().contains("Playback control failed")
+                                 || endpoint.hasPendingConnections(), 1500);
+        QVERIFY(!endpoint.hasPendingConnections());
+        // There is no session bus in this fixture. A failed toggle should neither
+        // change playback nor keep subsequent controls waiting on a missing reply.
+        const auto errors = app.logs().count("Playback control failed");
+        app.playbackControl("pause");
+        app.playbackControl("pause");
+        QCOMPARE(app.logs().count("Playback control failed"), errors + 2);
+        QVERIFY(app.playing());
     }
 
     void privateReceiverFiles()

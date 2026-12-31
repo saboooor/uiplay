@@ -105,6 +105,8 @@ private:
     void appendLog(const QString &line);
     void parseReceiverLine(const QString &line);
     void setCurrentDeviceId(const QString &id);
+    void clearSender();
+    void disconnectShairportSender();
     void updateDevice(const QString &id, const QString &name);
     void clearPlayback();
     void clearUploadedArt();
