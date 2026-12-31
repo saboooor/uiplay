@@ -24,7 +24,32 @@ TestCase {
         readonly property color accentColor: "blue"
         readonly property string receiverName: "UiPlay"
         readonly property string provider: "shairport"
-        readonly property string logs: ""
+        property string logs: ""
+        function clearLogs() { logs = "" }
+    }
+
+    function test_terminal() {
+        const dialog = findChild(player, "receiverTerminal")
+        appController.logs = "First line"
+        dialog.open()
+        tryCompare(dialog, "displayedLogs", appController.logs)
+        const pause = findChild(dialog.contentItem, "pauseUpdates")
+        const clear = findChild(dialog.contentItem, "clearLogs")
+        appController.logs += "\nSecond line"
+        pause.checked = true
+        wait(100)
+        compare(dialog.displayedLogs, "First line")
+        verify(!clear.enabled)
+        pause.checked = false
+        compare(dialog.displayedLogs, appController.logs)
+        mouseClick(clear)
+        tryCompare(dialog, "displayedLogs", "")
+        verify(!clear.enabled)
+        appController.logs = "Third line"
+        tryCompare(dialog, "displayedLogs", appController.logs)
+        pause.checked = true
+        dialog.close()
+        tryCompare(pause, "checked", false)
     }
 
     Main { id: player }
