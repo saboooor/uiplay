@@ -8,6 +8,26 @@
 #include <QDir>
 #include <QStandardPaths>
 
+#ifdef Q_OS_LINUX
+#include <QScopeGuard>
+#include <QSocketNotifier>
+#include <cerrno>
+#include <csignal>
+#include <sys/eventfd.h>
+#include <unistd.h>
+
+static volatile std::sig_atomic_t quitEvent = -1;
+
+static void requestQuit(int)
+{
+    // Only wake the event loop here. Qt and child cleanup run on the main thread.
+    const int saved = errno;
+    const uint64_t one = 1;
+    while (::write(quitEvent, &one, sizeof(one)) < 0 && errno == EINTR) {}
+    errno = saved;
+}
+#endif
+
 int main(int argc, char *argv[])
 {
     const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP");
@@ -33,6 +53,31 @@ int main(int argc, char *argv[])
     if (!QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
             QStringLiteral("ca.saboor.uiplay.desktop")).isEmpty())
         QApplication::setDesktopFileName(QStringLiteral("ca.saboor.uiplay"));
+
+#ifdef Q_OS_LINUX
+    // SIGTERM and Ctrl+C must take the same path as closing the window so
+    // the receiver and monitor do not outlive UiPlay.
+    const int fd = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    const auto cleanup = qScopeGuard([fd] {
+        if (fd >= 0) {
+            std::signal(SIGTERM, SIG_DFL);
+            std::signal(SIGINT, SIG_DFL);
+            ::close(fd);
+        }
+    });
+    QSocketNotifier quitNotifier(QSocketNotifier::Read);
+    if (fd >= 0) {
+        quitNotifier.setSocket(fd);
+        QObject::connect(&quitNotifier, &QSocketNotifier::activated, &app, [&quitNotifier] {
+            quitNotifier.setEnabled(false);
+            QCoreApplication::quit();
+        });
+        quitNotifier.setEnabled(true);
+        quitEvent = fd;
+        std::signal(SIGTERM, requestQuit);
+        std::signal(SIGINT, requestQuit);
+    }
+#endif
 
     AppController controller;
     QQmlApplicationEngine engine;
