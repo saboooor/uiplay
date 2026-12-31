@@ -46,5 +46,6 @@ rm "$work/pid"
 expect_property PlaybackStatus 's "Stopped"'
 expect_property Position 'x 0'
 expect_property CanPlay 'b false'
+expect_property Metadata 'a{sv} 0'
 test ! -e "$work/uiplay/uxplay.dacp"
 TEST

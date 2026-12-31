@@ -37,11 +37,22 @@ expect_property() {
 progress() {
     echo "audio progress (min:sec): $1; remaining: 0:30; track length 1:00" >&3
 }
+track_id() {
+    local metadata
+    metadata=$(busctl --user get-property org.mpris.MediaPlayer2.UiPlay \
+        /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Metadata)
+    local pattern='"mpris:trackid" o "(/[^"]+)"'
+    [[ "$metadata" =~ $pattern ]] || return 1
+    echo "${BASH_REMATCH[1]}"
+}
 
 echo 'Title: Test track' >&3
 progress 0:01
 expect_property Position 'x 1000000'
 expect_property PlaybackStatus 's "Playing"'
+first=$(track_id)
+echo 'Artist: New artist' >&3
+echo 'Title: Test track' >&3
 progress 0:60
 progress 999999999:00
 progress 1:01
@@ -52,6 +63,18 @@ echo 'audio progress (min:sec): 0:12; remaining: 0:48; track length 1:00x' >&3
 echo 'Playback paused' >&3
 expect_property PlaybackStatus 's "Paused"'
 expect_property Position 'x 1000000'
+[[ "$(track_id)" == "$first" ]]
+
+echo 'Title: Second track' >&3
+echo 'Playback resumed' >&3
+expect_property PlaybackStatus 's "Playing"'
+second=$(track_id)
+[[ "$second" != "$first" ]]
+echo 'Title: Test track' >&3
+echo 'Playback paused' >&3
+expect_property PlaybackStatus 's "Paused"'
+replay=$(track_id)
+[[ "$replay" != "$first" && "$replay" != "$second" ]]
 
 # Movement resumes immediately, then repeated positions eventually time out.
 progress 0:02
