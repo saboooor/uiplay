@@ -64,7 +64,7 @@ public:
     int lengthSeconds() const { return m_lengthSeconds; }
     QString progressText() const;
     QString lengthText() const;
-    QVariantList devices() const { return m_devices; }
+    QVariantList devices() const;
     QString logs() const { return m_logs; }
     bool running() const;
     bool playing() const { return m_playing; }
@@ -108,8 +108,10 @@ private:
     void setCurrentDeviceId(const QString &id);
     void detachSocket(const QString &socket);
     void clearSender();
+    void updateShairportDevice();
     void disconnectShairportSender();
-    void updateDevice(const QString &id, const QString &name);
+    QVariant *currentDevice();
+    void updateUxPlayDevice(const QString &name);
     void clearPlayback();
     void clearUploadedArt();
     void clearAlbumArt();
@@ -171,6 +173,7 @@ private:
     int m_progressSeconds = 0;
     int m_lengthSeconds = 0;
     QVariantList m_devices;
+    QVariantMap m_shairportDevice;
     QString m_logs;
     QString m_pendingSocket;
     QString m_senderSocket;

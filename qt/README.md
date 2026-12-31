@@ -36,10 +36,11 @@ last reported position. Pausing freezes the clock. A new position corrects
 it immediately, and a new track starts with a fresh clock. UxPlay still uses
 its own progress reports to detect when playback has paused.
 
-When a Shairport sender disconnects, UiPlay clears its playback controls,
-artwork and device ID even if it never supplied a device name. The next
-sender can start playback before its ID arrives. Artwork uploads wait for
-a cover image accompanied by a sender ID.
+Shairport senders can appear in the device list before their IDs arrive.
+A named sender without an ID appears only during its session. UiPlay keeps
+its artwork local. Artwork uploads wait for a cover image accompanied by
+a sender ID. When a sender disconnects or another takes over, UiPlay clears
+the previous playback controls, artwork and device ID.
 
 With UxPlay, a probe from another device leaves the current stream playing.
 Closing the active connection returns UiPlay to idle, even if you removed

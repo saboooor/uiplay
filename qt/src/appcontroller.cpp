@@ -471,7 +471,7 @@ void AppController::parseReceiverLine(const QString &line)
                 detachSocket(m_pendingSocket);
             m_senderSocket = std::exchange(m_pendingSocket, {});
         }
-        updateDevice(m_currentDeviceId, match.captured(1));
+        updateUxPlayDevice(match.captured(1));
         return;
     }
     // Before the first connection, metadata may arrive early. After an
@@ -524,24 +524,20 @@ void AppController::parseReceiverLine(const QString &line)
     } else if (line == QStringLiteral("Playback ended")) {
         clearPlayback();
     } else if ((match = capture("Client identified as User-Agent: (.*)")).hasMatch()) {
-        for (QVariant &entry : m_devices) {
-            QVariantMap device = entry.toMap();
-            if (device.value(QStringLiteral("deviceId")).toString() == m_currentDeviceId) {
-                device[QStringLiteral("userAgent")] = match.captured(1);
-                device[QStringLiteral("connected")] = true;
-                entry = device;
-            }
+        if (auto *entry = currentDevice()) {
+            auto device = entry->toMap();
+            device[QStringLiteral("userAgent")] = match.captured(1);
+            device[QStringLiteral("connected")] = true;
+            *entry = device;
+            emit devicesChanged();
         }
-        emit devicesChanged();
     } else if ((match = capture("start audio connection, format (.*)")).hasMatch()) {
-        for (QVariant &entry : m_devices) {
-            QVariantMap device = entry.toMap();
-            if (device.value(QStringLiteral("deviceId")).toString() == m_currentDeviceId) {
-                device[QStringLiteral("format")] = match.captured(1);
-                entry = device;
-            }
+        if (auto *entry = currentDevice()) {
+            auto device = entry->toMap();
+            device[QStringLiteral("format")] = match.captured(1);
+            *entry = device;
+            emit devicesChanged();
         }
-        emit devicesChanged();
     } else if (line.contains(QStringLiteral("coverart size"))) {
         if (capture("coverart size\\s+0+\\b").hasMatch()) {
             clearAlbumArt();
@@ -567,26 +563,39 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asar")) line = QStringLiteral("Artist: %1").arg(value);
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asal")) line = QStringLiteral("Album: %1").arg(value);
     else if (kind == QStringLiteral("core") && code == QStringLiteral("asgn")) line = QStringLiteral("Genre: %1").arg(value);
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("cdid")) {
+    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("conn")) {
+        // Retire an interrupted stream, but preserve any Active-Remote
+        // supplied by GET /info before the first SETUP.
+        if (!m_clientIp.isEmpty() || !m_currentDeviceId.isEmpty() || !m_shairportDevice.isEmpty())
+            disconnectShairportSender();
+        m_clientIp = value;
+    } else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("cdid")) {
         if (!m_currentDeviceId.isEmpty() && value != m_currentDeviceId)
             disconnectShairportSender();
         setCurrentDeviceId(value);
-    }
-    else if (kind == QStringLiteral("ssnc") && (code == QStringLiteral("clip") || code == QStringLiteral("conn"))) m_clientIp = value;
+        updateShairportDevice();
+    } else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("clip")) m_clientIp = value;
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("dapo")) m_dacpPort = value.toUShort();
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("acre")) m_activeRemote = value;
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("snam")) { updateDevice(m_currentDeviceId, value); return; }
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("snua")) line = QStringLiteral("Client identified as User-Agent: %1").arg(value);
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("pbeg")) line = QStringLiteral("Playback started");
+    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("snam")) {
+        m_shairportDevice[QStringLiteral("name")] = value;
+        updateShairportDevice();
+    } else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("snua")) {
+        appendLog(QStringLiteral("Client identified as User-Agent: %1").arg(value));
+        m_shairportDevice[QStringLiteral("userAgent")] = value;
+        updateShairportDevice();
+    } else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("pbeg")) line = QStringLiteral("Playback started");
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("prsm")) line = QStringLiteral("Playback resumed");
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("paus")) line = QStringLiteral("Playback paused");
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("pend")) {
         appendLog(QStringLiteral("Playback ended"));
         disconnectShairportSender();
         return;
-    }
-    else if (code == QStringLiteral("asfm")) line = QStringLiteral("start audio connection, format %1").arg(value);
-    else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("prgr")) {
+    } else if (kind == QStringLiteral("core") && code == QStringLiteral("asfm")) {
+        appendLog(QStringLiteral("start audio connection, format %1").arg(value));
+        m_shairportDevice[QStringLiteral("format")] = value;
+        updateShairportDevice();
+    } else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("prgr")) {
         const QStringList frames = value.split(QLatin1Char('/'));
         if (frames.size() != 3)
             return;
@@ -637,40 +646,61 @@ void AppController::detachSocket(const QString &socket)
     }
 }
 
+QVariant *AppController::currentDevice()
+{
+    for (QVariant &entry : m_devices) {
+        if (entry.toMap().value(QStringLiteral("deviceId")).toString() == m_currentDeviceId)
+            return &entry;
+    }
+    return nullptr;
+}
+
+QVariantList AppController::devices() const
+{
+    // Display an unidentified sender only during its session. Its name
+    // must never become a persistent key or an upload ID.
+    QVariantList devices = m_devices;
+    if (m_currentDeviceId.isEmpty() && !m_shairportDevice.value(QStringLiteral("name")).toString().isEmpty())
+        devices.append(m_shairportDevice);
+    return devices;
+}
+
+void AppController::updateShairportDevice()
+{
+    // Merge fields regardless of order. AirPlay 2 can omit the user agent.
+    m_shairportDevice[QStringLiteral("deviceId")] = m_currentDeviceId;
+    m_shairportDevice[QStringLiteral("connected")] = true;
+    if (!m_currentDeviceId.isEmpty()) {
+        if (auto *entry = currentDevice())
+            *entry = m_shairportDevice;
+        else
+            m_devices.append(m_shairportDevice);
+    }
+    emit devicesChanged();
+}
+
 void AppController::disconnectShairportSender()
 {
-    // Shairport reports one active sender. Its name and ID are optional and
-    // may arrive before playback begins, independently of a device-list row.
-    for (QVariant &entry : m_devices) {
-        if (entry.toMap().value(QStringLiteral("deviceId")).toString() == m_currentDeviceId) {
-            markDisconnected(entry);
-            emit devicesChanged();
-            break;
-        }
+    if (auto *entry = currentDevice()) {
+        markDisconnected(*entry);
+        emit devicesChanged();
     }
     clearSender();
 }
 
-void AppController::updateDevice(const QString &id, const QString &name)
+void AppController::updateUxPlayDevice(const QString &name)
 {
-    if (id.isEmpty())
-        return;
-    for (QVariant &entry : m_devices) {
-        QVariantMap device = entry.toMap();
-        if (device.value(QStringLiteral("deviceId")).toString() == id) {
-            device[QStringLiteral("name")] = name;
-            if (!m_senderSocket.isEmpty())
-                device[QStringLiteral("socket")] = m_senderSocket;
-            entry = device;
-            emit devicesChanged();
-            return;
-        }
-    }
-    QVariantMap device{{QStringLiteral("deviceId"), id}, {QStringLiteral("name"), name},
-                       {QStringLiteral("connected"), false}};
+    auto *entry = currentDevice();
+    QVariantMap device = entry ? entry->toMap()
+                               : QVariantMap{{QStringLiteral("deviceId"), m_currentDeviceId},
+                                             {QStringLiteral("connected"), false}};
+    device[QStringLiteral("name")] = name;
     if (!m_senderSocket.isEmpty())
         device[QStringLiteral("socket")] = m_senderSocket;
-    m_devices.append(device);
+    if (entry)
+        *entry = device;
+    else
+        m_devices.append(device);
     emit devicesChanged();
 }
 
@@ -793,7 +823,11 @@ void AppController::clearSender()
         reply->deleteLater();
     }
     m_authToken.clear();
+    const bool temporaryDevice = m_currentDeviceId.isEmpty() && !m_shairportDevice.isEmpty();
+    m_shairportDevice.clear();
     m_currentDeviceId.clear();
+    if (temporaryDevice)
+        emit devicesChanged();
     m_senderSocket.clear();
     m_clientIp.clear();
     m_dacpPort = 0;

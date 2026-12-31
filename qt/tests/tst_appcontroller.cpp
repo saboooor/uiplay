@@ -457,6 +457,78 @@ private slots:
         QCOMPARE(offline.value("name").toString(), "Office");
     }
 
+    void shairportNameBeforeId()
+    {
+        QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,
+                                       "ArtworkUploadsEnabled":false})"));
+        AppController app;
+        // AirPlay 2 can supply the name before the ID, without a User-Agent.
+        metadata(app, "conn", "192.0.2.1");
+        metadata(app, "pbeg", {});
+        metadata(app, "snam", "Office");
+        metadata(app, "cdid", "first");
+        QCOMPARE(app.devices().size(), 1);
+        const auto first = app.devices().first().toMap();
+        QCOMPARE(first.value("name").toString(), "Office");
+        QCOMPARE(first.value("deviceId").toString(), "first");
+        QVERIFY(first.value("connected").toBool());
+
+        metadata(app, "pend", {});
+        metadata(app, "snam", "Renamed");
+        metadata(app, "asfm", "PCM", "core");
+        metadata(app, "cdid", "first");
+        QCOMPARE(app.devices().size(), 1);
+        const auto reconnected = app.devices().first().toMap();
+        QCOMPARE(reconnected.value("name").toString(), "Renamed");
+        QCOMPARE(reconnected.value("format").toString(), "PCM");
+        QVERIFY(reconnected.value("connected").toBool());
+
+        metadata(app, "minm", "Old", "core");
+        metadata(app, "conn", "192.0.2.2");
+        metadata(app, "snam", "Kitchen");
+        metadata(app, "cdid", "second");
+        QVERIFY(app.title().isEmpty());
+        QCOMPARE(app.devices().size(), 2);
+        QCOMPARE(app.devices().first().toMap().value("name").toString(), "Renamed");
+        QVERIFY(!app.devices().first().toMap().value("connected").toBool());
+        const auto second = app.devices().last().toMap();
+        QCOMPARE(second.value("name").toString(), "Kitchen");
+        QVERIFY(second.value("connected").toBool());
+        QVERIFY(!second.contains("format"));
+    }
+
+    void shairportAnonymousSender()
+    {
+        QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,
+                                       "ArtworkUploadsEnabled":true})"));
+        qputenv("UIPLAY_APP_SECRET", "test-only");
+        ArtNetwork network;
+        QVERIFY(script("shairport-sync", "exec /bin/sleep 30\\n"));
+        AppController app(nullptr, &network);
+        app.startReceiver();
+        QVERIFY(app.running());
+        // An older sender can supply only its display name and user agent.
+        metadata(app, "snam", "Living room");
+        metadata(app, "snua", "Fixture");
+        metadata(app, "pbeg", {});
+        metadata(app, "PICT", "P6\\n1 1\\n255\\nabc");
+        QVERIFY(network.requests.isEmpty());
+        QCOMPARE(app.devices().size(), 1);
+        const auto sender = app.devices().first().toMap();
+        QVERIFY(sender.value("deviceId").toString().isEmpty());
+        QCOMPARE(sender.value("name").toString(), "Living room");
+        QCOMPARE(sender.value("userAgent").toString(), "Fixture");
+        QVERIFY(sender.value("connected").toBool());
+        metadata(app, "pend", {});
+        QVERIFY(app.devices().isEmpty());
+
+        metadata(app, "snam", "Another sender");
+        QCOMPARE(app.devices().size(), 1);
+        QVERIFY(!app.devices().first().toMap().contains("userAgent"));
+        app.stopReceiver();
+        QVERIFY(app.devices().isEmpty());
+    }
+
     void shairportEndWithoutDeviceName()
     {
         QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,
@@ -497,11 +569,13 @@ private slots:
         AppController app;
         app.startReceiver();
         QVERIFY(app.running());
-        metadata(app, "pbeg", {});
-        metadata(app, "cdid", "first");
-        metadata(app, "snam", "Office");
-        metadata(app, "clip", "127.0.0.1");
+        // AirPlay 2 may announce Active-Remote during GET /info, before SETUP.
         metadata(app, "acre", "test-remote");
+        metadata(app, "conn", "127.0.0.1");
+        metadata(app, "clip", "127.0.0.1");
+        metadata(app, "pbeg", {});
+        metadata(app, "snam", "Office");
+        metadata(app, "cdid", "first");
         metadata(app, "dapo", QByteArray::number(endpoint.serverPort()));
         metadata(app, "minm", "First", "core");
         app.playbackControl("next");

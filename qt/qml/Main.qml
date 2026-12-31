@@ -461,6 +461,7 @@ ApplicationWindow {
                                     }
                                     MetadataLabel {
                                         text: modelData.deviceId
+                                        visible: text !== ""
                                         opacity: 0.42
                                         font.pixelSize: 10
                                         elide: Text.ElideMiddle

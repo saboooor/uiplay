@@ -229,10 +229,22 @@ expect Metadata '*mpris:artUrl*'
 item ssnc pend
 expect_cleared
 expect_capture off
+item ssnc conn '192.0.2.1'
 item ssnc pbeg
+item ssnc snam 'Office'
+item ssnc cdid 'first'
 item core minm 'Next track'
 expect PlaybackStatus 's "Playing"'
 expect Metadata '*"Next track"*'
+expect_capture on
+# A principal connection can replace the previous sender without a pend.
+item ssnc conn '192.0.2.2'
+item ssnc snam 'Kitchen'
+item ssnc cdid 'second'
+expect_cleared
+expect_capture off
+item core minm 'Replacement'
+expect Metadata '*"Replacement"*'
 expect_capture on
 stop
 TEST
