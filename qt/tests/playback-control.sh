@@ -4,6 +4,7 @@ set -euo pipefail
 dbus-run-session -- bash -euo pipefail -s -- "$(realpath "${1:-qt/build/uiplay-qt}")" <<'TEST'
 work=$(mktemp -d)
 cleanup() {
+    if [[ -f "$work/stderr" ]]; then cat "$work/stderr" >&2; fi
     if [[ -n "${app:-}" ]]; then
         kill "$app" 2>/dev/null || true
         wait "$app" 2>/dev/null || true
@@ -28,7 +29,7 @@ RESOLVER
 chmod +x "$work/bin/"{uxplay,avahi-browse}
 env -u FLATPAK_ID -u KDE_FULL_SESSION PATH="$work/bin" HOME="$work" \
     XDG_CURRENT_DESKTOP= XDG_CONFIG_HOME="$work" XDG_RUNTIME_DIR="$work" \
-    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$1" &
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$1" 2>"$work/stderr" &
 app=$!
 
 player=(org.mpris.MediaPlayer2.UiPlay /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player)
@@ -52,5 +53,9 @@ done
 [[ "$(status)" == 's "Playing"' ]]
 busctl --user --timeout=1s call org.mpris.MediaPlayer2.UiPlay /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Quit
 wait "$app"
+# Quitting during discovery must reap the resolver before Qt destroys it.
+if grep -qF 'QProcess: Destroyed while process' "$work/stderr"; then
+    exit 1
+fi
 app=
 TEST
