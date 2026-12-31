@@ -58,6 +58,11 @@ AppController::AppController(QObject *parent) : QObject(parent)
     m_progressStatusTimer.setInterval(5000);
     m_progressStatusTimer.setSingleShot(true);
     connect(&m_progressStatusTimer, &QTimer::timeout, this, [this] { setPlaying(false); });
+    m_shairportTick.setSingleShot(true);
+    m_shairportTick.setTimerType(Qt::PreciseTimer);
+    connect(&m_shairportTick, &QTimer::timeout, this, [this] {
+        updateShairportPosition(m_lengthSeconds);
+    });
     m_mpris = new MprisService(this, this);
     m_discord = new DiscordRpc(this, this);
     m_audioAnalyzer = new AudioAnalyzer(this);
@@ -410,6 +415,8 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("prsm")) line = QStringLiteral("Playback resumed");
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("paus")) line = QStringLiteral("Playback paused");
     else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("pend")) {
+        m_shairportTick.stop();
+        m_shairportClock.invalidate();
         const QString connection = QStringLiteral("Connection closed for socket shairport");
         appendLog(connection);
         parseReceiverLine(connection);
@@ -434,7 +441,9 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
         appendLog(QStringLiteral("audio progress (min:sec): %1; remaining: %2; track length %3")
                       .arg(formatTime(position / 44100), formatTime((length - position) / 44100),
                            formatTime(length / 44100)));
-        setProgress(position / 44100, length / 44100);
+        m_shairportPositionMs = qint64(position) * 1000 / 44100;
+        m_shairportClock.start();
+        updateShairportPosition(length / 44100);
         return;
     } else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("PICT")) {
         if (data.isEmpty())
@@ -603,6 +612,8 @@ void AppController::resetSession()
     m_clientIp.clear(); m_dacpPort = 0; m_activeRemote.clear();
     m_playing = true;
     m_progressStatusTimer.stop();
+    m_shairportTick.stop();
+    m_shairportClock.invalidate();
     emit nowPlayingChanged();
     emit progressChanged();
 }
@@ -613,7 +624,27 @@ void AppController::setPlaying(bool playing)
     if (m_playing == playing)
         return;
     m_playing = playing;
+    if (m_shairportClock.isValid()) {
+        if (playing)
+            m_shairportClock.start();
+        else
+            m_shairportPositionMs += m_shairportClock.elapsed();
+        updateShairportPosition(m_lengthSeconds);
+    }
     emit nowPlayingChanged();
+}
+
+void AppController::updateShairportPosition(int length)
+{
+    // Anchor to the last sender timestamp. A late timer should catch up,
+    // and a seek should immediately replace the old estimate.
+    const qint64 ms = m_shairportPositionMs + (m_playing ? m_shairportClock.elapsed() : 0);
+    const int seconds = int(qMin<qint64>(ms / 1000, length));
+    if (m_playing && seconds < length)
+        m_shairportTick.start(int(1000 - ms % 1000));
+    else
+        m_shairportTick.stop();
+    setProgress(seconds, length);
 }
 
 void AppController::setProgress(int position, int length)
