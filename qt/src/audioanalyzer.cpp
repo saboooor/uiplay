@@ -1,4 +1,5 @@
 #include "audioanalyzer.h"
+#include "hostenvironment.h"
 
 #include <QStandardPaths>
 #include <QtConcurrentRun>
@@ -86,6 +87,7 @@ void AudioAnalyzer::start()
         program = QStringLiteral("flatpak-spawn");
     }
     m_buffer.clear();
+    prepareHostEnvironment(m_capture);
     m_capture.start(program, arguments);
 }
 

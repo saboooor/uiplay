@@ -3,6 +3,7 @@
 #include "mprisservice.h"
 #include "discordrpc.h"
 #include "audioanalyzer.h"
+#include "hostenvironment.h"
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -20,7 +21,6 @@
 #include <QNetworkRequest>
 #include <QNetworkProxy>
 #include <QPalette>
-#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -205,7 +205,6 @@ void AppController::startReceiver()
                                  m_receiverName, QStringLiteral("-ca"), configPath(QStringLiteral("albumart.png")),
                                  QStringLiteral("-dacp"), configPath(QStringLiteral("uxplay.dacp")),
                                  QStringLiteral("-async")});
-        sanitizeAppImageEnvironment();
     }
 
     if (qEnvironmentVariableIsSet("FLATPAK_ID")) {
@@ -216,6 +215,7 @@ void AppController::startReceiver()
         m_receiver.setArguments(hostArguments);
     }
 
+    prepareHostEnvironment(m_receiver);
     appendLog(QStringLiteral("Starting %1 receiver…").arg(selected));
     ++m_receiverSession;
     m_requestedPlaying.reset();
@@ -780,6 +780,7 @@ void AppController::sendDacpControl(const PlaybackRequest &request)
     }
 
     auto *resolver = new QProcess(this);
+    prepareHostEnvironment(*resolver);
     connect(resolver, &QProcess::errorOccurred, this, [this, resolver, request](QProcess::ProcessError error) {
         // Other failures (including a timeout) also emit finished.
         if (error == QProcess::FailedToStart) {
@@ -925,26 +926,4 @@ void AppController::uploadAlbumArt(const QByteArray &data)
             emit nowPlayingChanged();
         }
     });
-}
-
-void AppController::sanitizeAppImageEnvironment()
-{
-    const QString appDir = qEnvironmentVariable("APPDIR");
-    if (appDir.isEmpty())
-        return;
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    const QStringList pathVariables{QStringLiteral("PATH"), QStringLiteral("LD_LIBRARY_PATH"),
-        QStringLiteral("GST_PLUGIN_PATH"), QStringLiteral("GST_PLUGIN_PATH_1_0"),
-        QStringLiteral("GST_PLUGIN_SYSTEM_PATH"), QStringLiteral("GST_PLUGIN_SYSTEM_PATH_1_0")};
-    for (const QString &name : pathVariables) {
-        QStringList clean;
-        for (const QString &path : environment.value(name).split(QLatin1Char(':'), Qt::SkipEmptyParts))
-            if (!QDir::cleanPath(path).startsWith(QDir::cleanPath(appDir)))
-                clean.append(path);
-        if (clean.isEmpty()) environment.remove(name); else environment.insert(name, clean.join(QLatin1Char(':')));
-    }
-    for (const QString &name : {QStringLiteral("GST_PLUGIN_SCANNER"), QStringLiteral("GST_PLUGIN_SCANNER_1_0")})
-        if (environment.value(name).startsWith(appDir))
-            environment.remove(name);
-    m_receiver.setProcessEnvironment(environment);
 }
