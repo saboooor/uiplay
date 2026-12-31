@@ -60,6 +60,25 @@ if(BUILD_TESTING)
         set_tests_properties(${component} PROPERTIES TIMEOUT 15 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
 
+    # The unversioned qmltestrunner on PATH can belong to Qt 5.
+    if(TARGET Qt6::qmltestrunner)
+        add_test(NAME layout COMMAND Qt6::qmltestrunner
+            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        set_tests_properties(layout PROPERTIES TIMEOUT 15
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    endif()
+
+    find_program(DESKTOP_FILE_VALIDATE desktop-file-validate)
+    if(DESKTOP_FILE_VALIDATE)
+        add_test(NAME desktop-entry COMMAND "${DESKTOP_FILE_VALIDATE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/packaging/ca.saboor.uiplay.desktop")
+    endif()
+    find_program(APPSTREAMCLI appstreamcli)
+    if(APPSTREAMCLI)
+        add_test(NAME appstream COMMAND "${APPSTREAMCLI}" validate --no-net
+            "${CMAKE_CURRENT_SOURCE_DIR}/packaging/ca.saboor.uiplay.xml")
+    endif()
+
     # The scripts create a private session bus and launch fake receivers.
     find_program(BASH_EXECUTABLE bash)
     find_program(DBUS_RUN_SESSION dbus-run-session)

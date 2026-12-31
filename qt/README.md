@@ -56,6 +56,7 @@ independent and default to the existing behavior when no value is saved.
   activity and disconnects. If a local Discord listener disconnects, rejects
   the connection or fails to finish its handshake within ten seconds, UiPlay
   tries the next endpoint. It waits ten seconds between full scans.
+  The Flatpak sandbox only exposes the host's `discord-ipc-0` socket.
 - **Upload new cover art** sends cover images and the sender's device ID
   to UiPlay's CDN when credentials are available, even with Discord off.
   Turning it off cancels outstanding requests and keeps local art available
@@ -87,9 +88,10 @@ ctest --test-dir qt/build --output-on-failure
 With Bash, `dbus-run-session`, `busctl` and `stdbuf` installed, CTest also runs
 the offscreen receiver tests. They use temporary settings, simulated UxPlay and
 Shairport Sync processes, and private D-Bus sessions. The settings tests use
-a local test socket, synthetic PCM and simulated upload replies. The Qt
-Quick layout tests can be run separately with Qt 6's
-`qmltestrunner -input qt/tests`.
+local test sockets, synthetic PCM and simulated upload replies. When available,
+CTest uses Qt 6's `qmltestrunner` for layout tests and checks the launcher and
+software catalog metadata with `desktop-file-validate` and
+`appstreamcli validate --no-net`.
 
 ## Native integrations
 
@@ -113,6 +115,11 @@ The release workflow produces four Linux formats for version
 - `uiplay-qt_1.0.0~alpha_amd64.deb`
 - `UiPlay-1.0.0-alpha-x86_64.flatpak`
 - `uiplay-qt-1.0.0_alpha-1-x86_64.pkg.tar.zst`
+
+For a local Arch package, run `bash qt/packaging/build-pacman.sh` as your
+regular user. The archive uses root ownership and traversable directories
+regardless of your umask. Set `SOURCE_DATE_EPOCH` to a fixed Unix timestamp
+to reproduce the package with the same source and toolchain.
 
 Create a `qt-v1.0.0-alpha` tag to publish them together as a GitHub
 prerelease. Branch, pull-request, and manually dispatched builds upload the
