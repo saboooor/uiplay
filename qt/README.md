@@ -13,7 +13,10 @@ cmake --build qt/build
 The application expects either `shairport-sync` or `uxplay` to be installed.
 The live frequency visualizer uses `parec` from `pulseaudio-utils` to capture
 the default output monitor on PulseAudio or PipeWire's PulseAudio compatibility
-service. Without `parec`, the visualizer remains idle.
+service. Capture runs only while a receiver is playing a track with a title.
+It stops on pause, disconnect or receiver exit. This monitor includes sounds
+from other applications. Samples are analyzed locally in memory. Without
+`parec`, the visualizer remains idle.
 Shairport metadata, album art, receiver lifecycle, settings, device state, logs,
 and its D-Bus playback controls are handled by the C++ backend. Window borders,
 the title bar, and window controls are supplied by the native window manager.
@@ -25,6 +28,51 @@ For development builds, album-art CDN uploads read `APP_SECRET` from
 `qt/.env`. Packaged builds should provide the same value through the
 `UIPLAY_APP_SECRET` environment variable. The secret is never written to the
 Qt settings file or application logs.
+
+## Playback and sharing
+
+Open **Show devices and settings → Settings**. The three switches are
+independent and default to the existing behavior when no value is saved.
+
+- **Animate using desktop audio** controls local monitor capture. Turning
+  it off stops `parec` and hides the bars.
+- **Show the current track on Discord** shares track details and available
+  remote artwork with the local Discord client. Turning it off clears the
+  activity and disconnects.
+- **Upload new cover art** sends cover images and the sender's device ID
+  to UiPlay's CDN when credentials are available, even with Discord off.
+  Turning it off cancels outstanding requests and keeps local art available
+  to the player and MPRIS. It cannot recall images already sent. Turning it
+  back on waits for the next incoming cover.
+
+Changing just these switches keeps the current receiver running. Changing
+the receiver name or provider restarts it. If `settings.json` is unreadable
+or damaged, all three integrations stay off and UiPlay reports the error
+in the receiver terminal. Repair the file before saving.
+
+## Receiver files
+
+UiPlay creates a private `receiver-XXXXXX` directory beside `settings.json`
+for each receiver process. This keeps the paths visible to a receiver launched
+from Flatpak. The metadata pipe, generated Shairport config, credentials and
+local cover are removed when the receiver exits or switches providers.
+A forced exit of UiPlay itself can leave a directory behind. Subsequent
+runs use a fresh directory and ignore older files in the settings folder.
+
+## Tests
+
+```sh
+cmake -S qt -B qt/build -DBUILD_TESTING=ON
+cmake --build qt/build
+ctest --test-dir qt/build --output-on-failure
+```
+
+With Bash, `dbus-run-session`, `busctl` and `stdbuf` installed, CTest also runs
+the offscreen receiver tests. They use temporary settings, simulated UxPlay and
+Shairport Sync processes, and private D-Bus sessions. The settings tests use
+a local test socket, synthetic PCM and simulated upload replies. The Qt
+Quick layout tests can be run separately with Qt 6's
+`qmltestrunner -input qt/tests`.
 
 ## Native integrations
 

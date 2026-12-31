@@ -39,8 +39,17 @@ AudioAnalyzer::AudioAnalyzer(QObject *parent) : QObject(parent)
         m_levels.append(0.0);
         m_bandPeaks.append(0.001);
     }
+    m_capture.setStandardErrorFile(QProcess::nullDevice());
     connect(&m_capture, &QProcess::readyReadStandardOutput, this, &AudioAnalyzer::consumeAudio);
-    connect(&m_capture, &QProcess::finished, this, &AudioAnalyzer::setSilent);
+    connect(&m_capture, &QProcess::started, this, [this] {
+        if (m_stopping)
+            m_capture.kill();
+    });
+    connect(&m_capture, &QProcess::finished, this, &AudioAnalyzer::captureFinished);
+    connect(&m_capture, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            captureFinished();
+    });
     connect(&m_analysis, &QFutureWatcherBase::finished, this, [this] {
         const bool current = m_analysisState == AnalysisState::Pending;
         m_analysisState = AnalysisState::Idle;
@@ -65,11 +74,38 @@ AudioAnalyzer::~AudioAnalyzer()
     }
 }
 
-void AudioAnalyzer::start()
+void AudioAnalyzer::setActive(bool active)
 {
-    if (m_capture.state() != QProcess::NotRunning)
+    if (m_active == active)
         return;
+    m_active = active;
+    // A quick resume must wait for the previous process to finish, without blocking the UI.
+    if (m_stopping)
+        return;
+    if (active) {
+        startCapture();
+        return;
+    }
+    m_stopping = m_capture.state() != QProcess::NotRunning;
+    if (m_capture.state() == QProcess::Running)
+        m_capture.kill();
+    setSilent();
+}
 
+void AudioAnalyzer::captureFinished()
+{
+    if (m_stopping) {
+        m_stopping = false;
+        if (m_active)
+            startCapture();
+    } else {
+        m_active = false;
+        setSilent();
+    }
+}
+
+void AudioAnalyzer::startCapture()
+{
     QString program = QStandardPaths::findExecutable(QStringLiteral("parec"));
     if (program.isEmpty() && !qEnvironmentVariableIsSet("FLATPAK_ID")) {
         setSilent();
@@ -82,6 +118,7 @@ void AudioAnalyzer::start()
                           QStringLiteral("--process-time-msec=10")};
     if (qEnvironmentVariableIsSet("FLATPAK_ID")) {
         arguments.prepend(QStringLiteral("parec"));
+        arguments.prepend(QStringLiteral("--watch-bus"));
         arguments.prepend(QStringLiteral("--host"));
         program = QStringLiteral("flatpak-spawn");
     }
@@ -91,7 +128,10 @@ void AudioAnalyzer::start()
 
 void AudioAnalyzer::consumeAudio()
 {
-    m_buffer += m_capture.readAllStandardOutput();
+    const auto samples = m_capture.readAllStandardOutput();
+    if (!m_active || m_stopping)
+        return;
+    m_buffer += samples;
     constexpr int analysisBytes = framesPerAnalysis * bytesPerFrame;
     // Pipe reads can end in the middle of a stereo frame. Keep those bytes
     // for the next read, even when discarding a backlog.

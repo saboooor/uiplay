@@ -8,9 +8,12 @@
 #include <QTimer>
 #include <QVariantList>
 
+#include <memory>
 #include <optional>
 
 class QDBusMessage;
+class QJsonObject;
+class QTemporaryDir;
 class MetadataReader;
 class MprisService;
 class DiscordRpc;
@@ -21,6 +24,9 @@ class AppController final : public QObject
     Q_OBJECT
     Q_PROPERTY(QString receiverName READ receiverName WRITE setReceiverName NOTIFY settingsChanged)
     Q_PROPERTY(QString provider READ provider WRITE setProvider NOTIFY settingsChanged)
+    Q_PROPERTY(bool visualizerEnabled READ visualizerEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool discordEnabled READ discordEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool artworkUploadsEnabled READ artworkUploadsEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QString title READ title NOTIFY nowPlayingChanged)
     Q_PROPERTY(QString artist READ artist NOTIFY nowPlayingChanged)
     Q_PROPERTY(QString album READ album NOTIFY nowPlayingChanged)
@@ -38,12 +44,16 @@ class AppController final : public QObject
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
 
 public:
-    explicit AppController(QObject *parent = nullptr);
+    explicit AppController(QObject *parent = nullptr, QNetworkAccessManager *artNetwork = nullptr);
     ~AppController() override;
 
     QString receiverName() const { return m_receiverName; }
     QString provider() const { return m_provider; }
+    bool visualizerEnabled() const { return m_options.visualizer; }
+    bool discordEnabled() const { return m_options.discord; }
+    bool artworkUploadsEnabled() const { return m_options.artworkUploads; }
     QString title() const { return m_title; }
+    quint64 trackSerial() const { return m_trackSerial; }
     QString artist() const { return m_artist; }
     QString album() const { return m_album; }
     QString genre() const { return m_genre; }
@@ -65,6 +75,8 @@ public:
 
     Q_INVOKABLE void saveSettings();
     Q_INVOKABLE QString applySettings(const QString &name, const QString &provider);
+    Q_INVOKABLE QString applyPreferences(const QString &name, const QString &provider,
+                                         bool visualizer, bool discord, bool artworkUploads);
     Q_INVOKABLE void startReceiver();
     Q_INVOKABLE void restartReceiver();
     Q_INVOKABLE void stopReceiver();
@@ -88,11 +100,15 @@ private slots:
     void handleMetadata(const QString &kind, const QString &code, const QByteArray &data);
 
 private:
+    void consumeOutput(QProcess::ProcessChannel channel, QByteArray bytes, bool final = false);
     void appendLog(const QString &line);
     void parseReceiverLine(const QString &line);
     void setCurrentDeviceId(const QString &id);
     void updateDevice(const QString &id, const QString &name);
-    void loadAlbumArt();
+    void clearPlayback();
+    void clearUploadedArt();
+    void clearAlbumArt();
+    void setAlbumArt(const QByteArray &data, bool saveToDisk);
     void uploadAlbumArt(const QByteArray &data);
     QString appSecret() const;
     struct PlaybackRequest {
@@ -113,19 +129,28 @@ private:
     void sanitizeAppImageEnvironment();
     void resetSession();
     bool executableAvailable(const QString &name) const;
-    bool prepareMetadataPipe();
-    QString writeSettings(const QString &name, const QString &provider);
+    struct Options {
+        bool visualizer;
+        bool discord;
+        bool artworkUploads;
+    };
+    QString readSettings(QJsonObject &settings) const;
+    QString writeSettings(const QString &name, const QString &provider, Options options);
+    QString commitSettings(const QString &name, const QString &provider, Options options, bool restart);
     QString configPath(const QString &file = {}) const;
     void setPlaying(bool playing);
     void setProgress(int position, int length);
     static int parseTime(const QString &value);
     static QString formatTime(int seconds);
 
+    std::unique_ptr<QTemporaryDir> m_sessionDir;
     QProcess m_receiver;
     MetadataReader *m_metadataReader = nullptr;
     QString m_receiverName = QStringLiteral("UiPlay");
     QString m_provider = QStringLiteral("shairport");
+    Options m_options{};
     QString m_title;
+    quint64 m_trackSerial = 0;
     QString m_artist;
     QString m_album;
     QString m_genre;
@@ -143,7 +168,12 @@ private:
     quint64 m_toggleId = 0;
     QString m_toggleDevice;
     std::optional<bool> m_requestedPlaying;
-    QByteArray m_stdoutBuffer;
+    struct LineBuffer {
+        QByteArray pending;
+        bool discarding = false;
+    };
+    LineBuffer m_stdoutBuffer;
+    LineBuffer m_stderrBuffer;
     quint64 m_artRevision = 0;
     QString m_remoteAlbumArt;
     QColor m_accentColor;
@@ -152,7 +182,7 @@ private:
     QByteArray m_pendingArt;
     QPointer<QNetworkReply> m_artReply;
     QString m_authToken;
-    QNetworkAccessManager m_network;
+    QNetworkAccessManager *m_artNetwork;
     QNetworkAccessManager m_dacpNetwork;
     QTimer m_progressStatusTimer;
     MprisService *m_mpris = nullptr;

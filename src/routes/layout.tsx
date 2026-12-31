@@ -19,6 +19,7 @@ import '@xterm/xterm/css/xterm.css';
 import Nav from '~/components/Nav';
 import { listenToUxPlayOutput } from '~/util/listen';
 import { UiPlayStoreType } from '~/util/types';
+import { metadataFields, updateMetadata } from '~/util/session';
 
 export const UiPlayStoreContext =
   createContextId<UiPlayStoreType>('UiPlayStoreContext');
@@ -76,13 +77,10 @@ export default component$(() => {
     const resizeObserver = new ResizeObserver(() => fitAddon.fit());
     resizeObserver.observe(container);
     const subscriptions = [
-      ...['Title', 'Artist', 'Album', 'Genre'].map((eventName) =>
+      ...metadataFields.map((eventName) =>
         listen<string>(eventName, (event) => {
           if (disposed) return;
-          UiPlayStore.NowPlaying = {
-            ...UiPlayStore.NowPlaying,
-            [eventName]: event.payload,
-          };
+          updateMetadata(UiPlayStore, eventName, event.payload);
         })
       ),
       listen<string>('uxplay-output', (event) => {

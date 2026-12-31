@@ -1,5 +1,5 @@
 import { readFile, BaseDirectory } from '@tauri-apps/plugin-fs';
-import { cache } from '../listen';
+import { getSession } from '../session';
 import { UiPlayStoreType } from '../types';
 
 export const regex = /coverart size (.*)/;
@@ -7,19 +7,22 @@ export async function execute(
   match: RegExpMatchArray,
   UiPlayStore: UiPlayStoreType
 ) {
+  const session = getSession(UiPlayStore);
+  if (session.deviceId === null) return;
   try {
     const albumArt = await readFile('uiplay/albumart.png', {
       baseDir: BaseDirectory.Config,
     });
 
-    // Deduplicate: Only upload if the art is different from the last one we processed
+    // The sender may have changed while the file was being read.
+    if (session !== getSession(UiPlayStore)) return;
     const isNewArt =
-      !cache.lastArt ||
-      cache.lastArt.length !== albumArt.length ||
-      albumArt.some((byte, i) => byte !== cache.lastArt![i]);
+      !session.lastArt ||
+      session.lastArt.length !== albumArt.length ||
+      albumArt.some((byte, i) => byte !== session.lastArt![i]);
 
     if (!isNewArt) return;
-    cache.lastArt = albumArt;
+    session.lastArt = albumArt;
 
     let binaryAlbumArt = '';
     for (let offset = 0; offset < albumArt.length; offset += 0x8000) {

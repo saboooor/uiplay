@@ -43,6 +43,15 @@ DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
     QTimer::singleShot(0, this, &DiscordRpc::connectDiscord);
 }
 
+DiscordRpc::~DiscordRpc()
+{
+    // Clear any published presence before closing the IPC connection.
+    if (m_ready && m_socket.state() == QLocalSocket::ConnectedState && !m_lastActivity.isNull()) {
+        publishActivity(QJsonValue::Null);
+        m_socket.flush();
+    }
+}
+
 void DiscordRpc::connectDiscord()
 {
     if (!m_ready && m_socket.state() == QLocalSocket::ConnectedState)
@@ -153,6 +162,11 @@ void DiscordRpc::updateActivity()
     if (current == m_lastActivity)
         return;
     m_lastActivity = current;
+    publishActivity(current);
+}
+
+void DiscordRpc::publishActivity(const QJsonValue &current)
+{
     const QJsonObject args{{QStringLiteral("pid"), QCoreApplication::applicationPid()},
                            {QStringLiteral("activity"), current}};
     sendFrame(1, QJsonObject{{QStringLiteral("cmd"), QStringLiteral("SET_ACTIVITY")},

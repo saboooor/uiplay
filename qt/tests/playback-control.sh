@@ -16,7 +16,10 @@ echo '{"Provider":"uxplay"}' > "$work/uiplay/settings.json"
 ln -s "$(command -v stdbuf)" "$work/bin/stdbuf"
 cat > "$work/bin/uxplay" <<'RECEIVER'
 #!/bin/sh
-printf 'dacp-id=fixture\nactive-remote=test\n' > "$HOME/uiplay/uxplay.dacp"
+while [ "$#" -gt 1 ] && [ "$1" != "-dacp" ]; do shift; done
+[ "$1" = "-dacp" ] || exit 1
+printf '%s\n' "$2" > "$HOME/credentials-path"
+printf 'dacp-id=fixture\nactive-remote=test\n' > "$2"
 echo 'Title: Test track'
 exec /bin/sleep 30
 RECEIVER

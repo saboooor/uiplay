@@ -9,20 +9,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Concurrent Gui ShaderTools Widgets Quick Qml QuickControls2 Network DBus)
-qt_standard_project_setup(REQUIRES 6.5)
+qt_standard_project_setup(REQUIRES 6.5 SUPPORTS_UP_TO 6.8)
 
-if(BUILD_TESTING)
-    enable_testing()
-    find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
-    qt_add_executable(tst_audioanalyzer tests/tst_audioanalyzer.cpp src/audioanalyzer.cpp)
-    target_include_directories(tst_audioanalyzer PRIVATE src)
-    target_link_libraries(tst_audioanalyzer PRIVATE Qt6::Test Qt6::Concurrent)
-    add_test(NAME audioanalyzer COMMAND tst_audioanalyzer)
-    set_tests_properties(audioanalyzer PROPERTIES TIMEOUT 15)
-endif()
-
-qt_add_executable(uiplay-qt
-    src/main.cpp
+add_library(uiplay-backend STATIC
     src/appcontroller.cpp
     src/appcontroller.h
     src/metadatareader.cpp
@@ -34,6 +23,13 @@ qt_add_executable(uiplay-qt
     src/audioanalyzer.cpp
     src/audioanalyzer.h
 )
+
+target_include_directories(uiplay-backend PUBLIC src)
+target_link_libraries(uiplay-backend PUBLIC
+    Qt6::Core Qt6::Concurrent Qt6::Gui Qt6::Widgets Qt6::Network Qt6::DBus
+)
+
+qt_add_executable(uiplay-qt src/main.cpp)
 
 qt_add_qml_module(uiplay-qt
     URI UiPlay
@@ -50,18 +46,32 @@ qt_add_shaders(uiplay-qt uiplay-background-shaders
 )
 
 target_link_libraries(uiplay-qt PRIVATE
-    Qt6::Core Qt6::Concurrent Qt6::Gui Qt6::ShaderTools Qt6::Widgets Qt6::Quick Qt6::Qml Qt6::QuickControls2 Qt6::Network Qt6::DBus
+    uiplay-backend Qt6::ShaderTools Qt6::Quick Qt6::Qml Qt6::QuickControls2
 )
 target_compile_definitions(uiplay-qt PRIVATE UIPLAY_VERSION="${UIPLAY_VERSION}")
 
 if(BUILD_TESTING)
     enable_testing()
     find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
-    qt_add_executable(tst_metadatareader tests/tst_metadatareader.cpp src/metadatareader.cpp)
-    target_include_directories(tst_metadatareader PRIVATE src)
-    target_link_libraries(tst_metadatareader PRIVATE Qt6::Test)
-    add_test(NAME metadatareader COMMAND tst_metadatareader)
-    set_tests_properties(metadatareader PROPERTIES TIMEOUT 15)
+    foreach(component audioanalyzer metadatareader appcontroller)
+        qt_add_executable(tst_${component} tests/tst_${component}.cpp)
+        target_link_libraries(tst_${component} PRIVATE uiplay-backend Qt6::Test)
+        add_test(NAME ${component} COMMAND tst_${component})
+        set_tests_properties(${component} PROPERTIES TIMEOUT 15 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endforeach()
+
+    # The scripts create a private session bus and launch fake receivers.
+    find_program(BASH_EXECUTABLE bash)
+    find_program(DBUS_RUN_SESSION dbus-run-session)
+    find_program(BUSCTL_EXECUTABLE busctl)
+    find_program(STDBUF_EXECUTABLE stdbuf)
+    if(BASH_EXECUTABLE AND DBUS_RUN_SESSION AND BUSCTL_EXECUTABLE AND STDBUF_EXECUTABLE)
+        foreach(scenario playback-control playback-progress playback-session receiver-exit)
+            add_test(NAME ${scenario}
+                COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/${scenario}.sh" $<TARGET_FILE:uiplay-qt>)
+            set_tests_properties(${scenario} PROPERTIES TIMEOUT 30)
+        endforeach()
+    endif()
 endif()
 
 install(TARGETS uiplay-qt

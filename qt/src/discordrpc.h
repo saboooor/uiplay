@@ -12,6 +12,7 @@ class DiscordRpc final : public QObject
     Q_OBJECT
 public:
     explicit DiscordRpc(AppController *controller, QObject *parent = nullptr);
+    ~DiscordRpc() override;
 
 private:
     void connectDiscord();
@@ -19,6 +20,7 @@ private:
     void sendFrame(quint32 opcode, const QJsonObject &object);
     void scheduleActivity();
     void updateActivity();
+    void publishActivity(const QJsonValue &current);
     QJsonValue activity() const;
     AppController *m_controller;
     QLocalSocket m_socket;

@@ -66,8 +66,11 @@ public:
     double rate() const { return 1.0; }
     bool shuffle() const { return false; }
     QVariantMap metadata() const {
+        if (!canControlTrack())
+            return {};
         QVariantMap values;
-        values[QStringLiteral("mpris:trackid")] = QVariant::fromValue(QDBusObjectPath(QStringLiteral("/org/mpris/MediaPlayer2/Track/Current")));
+        values[QStringLiteral("mpris:trackid")] = QVariant::fromValue(QDBusObjectPath(
+            QStringLiteral("/org/mpris/MediaPlayer2/Track/%1").arg(m_controller->trackSerial())));
         values[QStringLiteral("xesam:title")] = m_controller->title();
         values[QStringLiteral("xesam:album")] = m_controller->album();
         values[QStringLiteral("xesam:artist")] = QStringList{m_controller->artist()};
@@ -80,7 +83,9 @@ public:
         return values;
     }
     double volume() const { return 1.0; }
-    qlonglong position() const { return qlonglong(m_controller->progressSeconds()) * 1000000; }
+    qlonglong position() const {
+        return canControlTrack() ? qlonglong(m_controller->progressSeconds()) * 1000000 : 0;
+    }
     double minimumRate() const { return 1.0; }
     double maximumRate() const { return 1.0; }
     bool canControlTrack() const { return !m_controller->title().isEmpty(); }
@@ -160,10 +165,10 @@ void MprisService::notifyProperties()
     if (changed.isEmpty())
         return;
 
-    const auto title = [](const QVariantMap &properties) {
-        return properties.value(QStringLiteral("Metadata")).toMap().value(QStringLiteral("xesam:title"));
+    const auto trackId = [](const QVariantMap &properties) {
+        return properties.value(QStringLiteral("Metadata")).toMap().value(QStringLiteral("mpris:trackid"));
     };
-    if (changed.contains(QStringLiteral("PlaybackStatus")) || title(current) != title(m_properties))
+    if (changed.contains(QStringLiteral("PlaybackStatus")) || trackId(current) != trackId(m_properties))
         m_player->notifyPosition(true);
     m_properties = current;
 

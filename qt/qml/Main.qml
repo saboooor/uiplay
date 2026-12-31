@@ -20,6 +20,11 @@ ApplicationWindow {
     onDevicePanelOpenChanged: Qt.callLater(mainPage.revealPanel)
     palette.highlight: appController.accentColor
 
+    // Song and device names can contain literal markup.
+    component MetadataLabel: Label {
+        textFormat: Text.PlainText
+    }
+
     component PlaybackVisualizer: Item {
         implicitWidth: 150
         implicitHeight: 38
@@ -190,10 +195,11 @@ ApplicationWindow {
 
         PlaybackVisualizer {
             id: playbackVisualizer
+            objectName: "playbackVisualizer"
             anchors.horizontalCenter: contentSurface.horizontalCenter
             anchors.bottom: contentSurface.top
             anchors.bottomMargin: 12
-            visible: appController.title !== ""
+            visible: appController.visualizerEnabled && appController.title !== ""
             z: contentSurface.z + 1
         }
 
@@ -259,9 +265,22 @@ ApplicationWindow {
                     id: trackDetails
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    Label { text: appController.title; font.bold: true; font.pixelSize: 28; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                    Label { text: appController.artist; opacity: 0.8; font.pixelSize: 22; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                    Label {
+                    MetadataLabel {
+                        objectName: "trackTitle"
+                        text: appController.title
+                        font.bold: true
+                        font.pixelSize: 28
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                    MetadataLabel {
+                        text: appController.artist
+                        opacity: 0.8
+                        font.pixelSize: 22
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                    MetadataLabel {
                         text: [appController.album, appController.genre].filter(value => value !== "").join(" · ")
                         opacity: 0.65
                         font.pixelSize: 16
@@ -408,13 +427,13 @@ ApplicationWindow {
                                 ColumnLayout {
                                     spacing: 2
                                     Layout.fillWidth: true
-                                    Label {
+                                    MetadataLabel {
                                         text: modelData.name || qsTr("AirPlay device")
                                         font.bold: true
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
-                                    Label {
+                                    MetadataLabel {
                                         text: [modelData.format || "", modelData.userAgent || ""]
                                               .filter(value => value !== "").join(" · ")
                                         visible: text !== ""
@@ -423,7 +442,7 @@ ApplicationWindow {
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
-                                    Label {
+                                    MetadataLabel {
                                         text: modelData.deviceId
                                         opacity: 0.42
                                         font.pixelSize: 10
@@ -493,54 +512,142 @@ ApplicationWindow {
 
     Dialog {
         id: settingsDialog
+        objectName: "settingsDialog"
         title: qsTr("Settings")
         anchors.centerIn: parent
         width: Math.min(520, root.width - 48)
+        height: Math.min(implicitHeight, root.height - 32)
         modal: true
-        standardButtons: Dialog.Close
+        focus: true
+        onOpened: receiverNameField.forceActiveFocus()
+        readonly property string provider: providerBox.currentIndex === 0 ? "shairport" : "uxplay"
+        readonly property bool needsRestart: !appController.running
+            || receiverNameField.text.trim() !== appController.receiverName
+            || provider !== appController.provider
+
         onAboutToShow: {
             receiverNameField.text = appController.receiverName
             providerBox.currentIndex = appController.provider === "shairport" ? 0 : 1
+            visualizerSwitch.checked = appController.visualizerEnabled
+            discordSwitch.checked = appController.discordEnabled
+            uploadSwitch.checked = appController.artworkUploadsEnabled
             settingsError.text = ""
+            settingsScroll.contentY = 0
         }
         background: Rectangle {
             radius: 16
             color: root.palette.window
             border.color: root.palette.mid
         }
-        ColumnLayout {
-            width: parent.width
-            spacing: 10
-            Label { text: qsTr("AirPlay receiver name") }
-            TextField {
-                id: receiverNameField
-                placeholderText: qsTr("Receiver name")
+        contentItem: ColumnLayout {
+            spacing: 8
+            Flickable {
+                id: settingsScroll
+                objectName: "settingsScroll"
+                clip: true
                 Layout.fillWidth: true
-            }
-            Label { text: qsTr("Provider"); Layout.topMargin: 8 }
-            ComboBox {
-                id: providerBox
-                model: [qsTr("Shairport Sync (recommended)"), qsTr("UxPlay")]
-                Layout.fillWidth: true
+                Layout.fillHeight: true
+                implicitHeight: settingsFields.implicitHeight
+                contentHeight: settingsFields.implicitHeight
+                contentWidth: width
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { id: settingsBar }
+
+                function reveal(control, hint) {
+                    if (!control.activeFocus)
+                        return
+                    const y = control.mapToItem(settingsFields, 0, 0).y
+                    const last = hint && control.focusReason === Qt.TabFocusReason ? hint : control
+                    const bottom = last.mapToItem(settingsFields, 0, last.height).y
+                    if (y < contentY)
+                        contentY = y
+                    else if (bottom > contentY + height)
+                        contentY = Math.min(y, bottom - height)
+                }
+
+                ColumnLayout {
+                    id: settingsFields
+                    width: settingsScroll.width - settingsBar.width - 4
+                    spacing: 6
+                    Label { text: qsTr("AirPlay receiver name") }
+                    TextField {
+                        id: receiverNameField
+                        objectName: "receiverName"
+                        placeholderText: qsTr("Receiver name")
+                        Accessible.name: qsTr("AirPlay receiver name")
+                        Layout.fillWidth: true
+                        onActiveFocusChanged: settingsScroll.reveal(this)
+                    }
+                    Label { text: qsTr("Provider"); Layout.topMargin: 6 }
+                    ComboBox {
+                        id: providerBox
+                        objectName: "receiverProvider"
+                        model: [qsTr("Shairport Sync (recommended)"), qsTr("UxPlay")]
+                        Accessible.name: qsTr("Provider")
+                        Layout.fillWidth: true
+                        onActiveFocusChanged: settingsScroll.reveal(this)
+                    }
+
+                    Label { text: qsTr("Playback and sharing"); font.bold: true; Layout.topMargin: 10 }
+                    CheckBox {
+                        id: visualizerSwitch
+                        objectName: "visualizerEnabled"
+                        text: qsTr("Animate using desktop audio")
+                        Accessible.description: visualizerHint.text
+                        onActiveFocusChanged: settingsScroll.reveal(this, visualizerHint)
+                    }
+                    Label {
+                        id: visualizerHint
+                        text: qsTr("During playback, this includes sound from other apps. Audio stays on this device.")
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 24
+                    }
+                    CheckBox {
+                        id: discordSwitch
+                        objectName: "discordEnabled"
+                        text: qsTr("Show the current track on Discord")
+                        onActiveFocusChanged: settingsScroll.reveal(this)
+                    }
+                    CheckBox {
+                        id: uploadSwitch
+                        objectName: "artworkUploadsEnabled"
+                        text: qsTr("Upload new cover art")
+                        Accessible.description: uploadHint.text
+                        onActiveFocusChanged: settingsScroll.reveal(this, uploadHint)
+                    }
+                    Label {
+                        id: uploadHint
+                        text: qsTr("Sends cover images and the sender’s device ID to UiPlay’s CDN, even when Discord is off.")
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 24
+                    }
+                }
             }
             Label {
                 id: settingsError
+                objectName: "settingsError"
                 visible: text !== ""
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
+        }
+        footer: DialogButtonBox {
+            standardButtons: DialogButtonBox.Cancel
             Button {
-                text: qsTr("Save and restart receiver")
+                objectName: "saveSettings"
+                text: settingsDialog.needsRestart ? qsTr("Save and restart receiver") : qsTr("Save")
                 icon.name: "document-save"
                 enabled: receiverNameField.text.trim() !== ""
-                Layout.alignment: Qt.AlignRight
-                Layout.topMargin: 12
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
                 onClicked: {
-                    settingsError.text = appController.applySettings(
-                        receiverNameField.text, providerBox.currentIndex === 0 ? "shairport" : "uxplay")
+                    settingsError.text = appController.applyPreferences(
+                        receiverNameField.text, settingsDialog.provider, visualizerSwitch.checked,
+                        discordSwitch.checked, uploadSwitch.checked)
                     if (settingsError.text === "")
-                        settingsDialog.close()
+                        settingsDialog.accept()
                 }
             }
         }
@@ -588,6 +695,7 @@ ApplicationWindow {
             anchors.fill: parent
             TextArea {
                 text: terminalDialog.displayedLogs
+                textFormat: TextEdit.PlainText
                 font.family: "monospace"
                 readOnly: true
                 selectByMouse: true

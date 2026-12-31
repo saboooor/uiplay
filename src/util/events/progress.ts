@@ -1,9 +1,11 @@
+import { getSession } from '../session';
 import { UiPlayStoreType } from '../types';
 
 export const regex =
   /audio progress \(min:sec\):\s*(\d+:\d{1,2});\s*remaining:\s*(\d+:\d{1,2});\s*track length\s*(\d+:\d{1,2})\s*$/;
 
 export function execute(match: RegExpMatchArray, UiPlayStore: UiPlayStoreType) {
+  if (getSession(UiPlayStore).deviceId === null) return;
   const times = match.slice(1).map((time) => time.split(':').map(Number));
   if (
     times.some(

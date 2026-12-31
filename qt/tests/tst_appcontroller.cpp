@@ -1,0 +1,455 @@
+#include "appcontroller.h"
+
+#include <QDBusAbstractAdaptor>
+#include <QDBusObjectPath>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QNetworkReply>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QtEndian>
+
+#include <cstring>
+
+// Complete or cancel requests explicitly. No HTTP requests leave this test.
+class ArtReply final : public QNetworkReply
+{
+public:
+    ArtReply(const QNetworkRequest &req, QObject *parent) : QNetworkReply(parent)
+    {
+        setRequest(req);
+        setUrl(req.url());
+        open(QIODevice::ReadOnly);
+    }
+
+    void complete(const QByteArray &value)
+    {
+        response = value;
+        setFinished(true);
+        emit finished();
+    }
+
+    void abort() override
+    {
+        setError(OperationCanceledError, "Cancelled");
+        complete({});
+    }
+
+protected:
+    qint64 readData(char *data, qint64 length) override
+    {
+        if (response.isEmpty())
+            return -1;
+        const auto count = qMin<qint64>(response.size(), length);
+        std::memcpy(data, response.constData(), count);
+        response.remove(0, count);
+        return count;
+    }
+
+private:
+    QByteArray response;
+};
+
+class ArtNetwork final : public QNetworkAccessManager
+{
+public:
+    QList<QPointer<ArtReply>> requests;
+    QByteArray uploaded;
+
+protected:
+    QNetworkReply *createRequest(Operation, const QNetworkRequest &req, QIODevice *body) override
+    {
+        auto *reply = new ArtReply(req, this);
+        requests.append(reply);
+        uploaded = body ? body->readAll() : QByteArray{};
+        return reply;
+    }
+};
+
+class AppControllerTest final : public QObject
+{
+    Q_OBJECT
+
+    QTemporaryDir home;
+    const QString settings = home.filePath("uiplay/settings.json");
+
+    static bool writeFile(const QString &path, const QByteArray &content)
+    {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(content) == content.size();
+    }
+
+    QByteArray readSettings()
+    {
+        QFile file(settings);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    }
+
+    bool script(const QString &name, const QByteArray &body)
+    {
+        const auto path = home.filePath(name);
+        return writeFile(path, "#!/bin/sh\n" + body)
+               && QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+
+    static void metadata(AppController &app, const QString &code, const QByteArray &data,
+                         const QString &kind = QStringLiteral("ssnc"))
+    {
+        QVERIFY(QMetaObject::invokeMethod(&app, "handleMetadata", Q_ARG(QString, kind),
+                                          Q_ARG(QString, code), Q_ARG(QByteArray, data)));
+    }
+
+    static void readFrame(QLocalSocket *socket, quint32 opcode, QJsonObject &frame)
+    {
+        QTRY_VERIFY(socket->bytesAvailable() >= 8);
+        const QByteArray header = socket->read(8);
+        QCOMPARE(qFromLittleEndian<quint32>(header.data()), opcode);
+        const auto length = qFromLittleEndian<quint32>(header.data() + 4);
+        QTRY_VERIFY(socket->bytesAvailable() >= length);
+        frame = QJsonDocument::fromJson(socket->read(length)).object();
+        QVERIFY(!frame.isEmpty());
+    }
+
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(home.isValid());
+        const auto root = QFile::encodeName(home.path());
+        for (const char *key : {"HOME", "PATH", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"})
+            qputenv(key, root);
+        qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=" + root + "/no-session-bus");
+        qunsetenv("FLATPAK_ID");
+        qunsetenv("APPDIR");
+        QVERIFY(QDir().mkdir(home.filePath("uiplay")));
+    }
+
+    void cleanup()
+    {
+        for (const char *name : {"uxplay", "stdbuf", "parec", "shairport-sync"})
+            QFile::remove(home.filePath(name));
+    }
+
+    void legacySettings()
+    {
+        QVERIFY(writeFile(settings, R"({"Name":" Living room ","Provider":"uxplay","Other":{"a":41}})"));
+        AppController app;
+        QCOMPARE(app.receiverName(), "Living room");
+        QCOMPARE(app.provider(), "uxplay");
+        app.saveSettings();
+        const auto saved = QJsonDocument::fromJson(readSettings()).object();
+        QCOMPARE(saved.value("Other").toObject().value("a").toInt(), 41);
+        QVERIFY(saved.value("VisualizerEnabled").toBool());
+        QVERIFY(saved.value("DiscordEnabled").toBool());
+        QVERIFY(saved.value("ArtworkUploadsEnabled").toBool());
+    }
+
+    void damagedSettings()
+    {
+        const QByteArray truncated = R"({"DiscordEnabled":false,)";
+        QVERIFY(writeFile(settings, truncated));
+        AppController app;
+        QVERIFY(!app.applySettings("New name", "uxplay").isEmpty());
+        QCOMPARE(readSettings(), truncated);
+        QCOMPARE(app.receiverName(), "UiPlay");
+        QVERIFY(!app.discordEnabled());
+        QVERIFY(!app.visualizerEnabled());
+        QVERIFY(!app.artworkUploadsEnabled());
+    }
+
+    void invalidSwitches()
+    {
+        QVERIFY(writeFile(settings,
+            R"({"VisualizerEnabled":"no","DiscordEnabled":1,"ArtworkUploadsEnabled":null})"));
+        AppController app;
+        QVERIFY(!app.visualizerEnabled());
+        QVERIFY(!app.discordEnabled());
+        QVERIFY(!app.artworkUploadsEnabled());
+    }
+
+    void failedSaveDoesNotApply()
+    {
+        QVERIFY(writeFile(settings, R"({"Name":"Old name","Provider":"uxplay","DiscordEnabled":false})"));
+        AppController app;
+        QSignalSpy changes(&app, &AppController::settingsChanged);
+        QVERIFY(!app.applyPreferences("  ", "uxplay", false, true, false).isEmpty());
+        QVERIFY(!app.applyPreferences("Test", "bogus", false, true, false).isEmpty());
+        QVERIFY(QFile::remove(settings));
+        QVERIFY(QDir().mkdir(settings));
+        QVERIFY(!app.applyPreferences("Test", "shairport", false, true, false).isEmpty());
+        QVERIFY(QDir().rmdir(settings));
+        QCOMPARE(app.receiverName(), "Old name");
+        QCOMPARE(app.provider(), "uxplay");
+        QVERIFY(!app.discordEnabled());
+        QVERIFY(app.visualizerEnabled());
+        QVERIFY(app.artworkUploadsEnabled());
+        QVERIFY(changes.isEmpty());
+    }
+
+    void receiverLines()
+    {
+        QVERIFY(writeFile(settings, R"({"Provider":"uxplay","VisualizerEnabled":false,
+                                       "DiscordEnabled":false,"ArtworkUploadsEnabled":false})"));
+        const QString next = home.filePath("next");
+        QVERIFY(writeFile(home.filePath("large"), "Title: " + QByteArray(1024 * 1024, 'x') + "\n"));
+        QVERIFY(script("stdbuf", "shift\nexec \"$@\"\n"));
+        QVERIFY(script("uxplay", R"(
+            printf 'warning \303' >&2
+            printf 'Title: First\r\nAlbum: Before\rTitle: caf\303'
+            while [ ! -e "$HOME/next" ]; do /bin/sleep 0.01; done
+            printf '\251\r\nend of warning' >&2
+            printf '\251\nArtist: After\r\n'
+            while [ ! -e "$HOME/overflow" ]; do /bin/sleep 0.01; done
+            /bin/cat "$HOME/large"
+            printf 'Album: Finished\nend of output'
+            exec /bin/sleep 30
+        )"));
+        AppController app;
+        app.startReceiver();
+        QTRY_COMPARE(app.album(), "Before");
+        QCOMPARE(app.title(), "First");
+        QVERIFY(writeFile(next, "go"));
+        QTRY_COMPARE(app.artist(), "After");
+        QCOMPARE(app.title(), QString::fromUtf8("café"));
+        QTRY_VERIFY(app.logs().contains(QString::fromUtf8("[STDERR] warning é\n")));
+        QVERIFY(writeFile(home.filePath("overflow"), "go"));
+        QTRY_COMPARE(app.album(), "Finished");
+        QVERIFY(app.title() == QString::fromUtf8("café"));
+        QVERIFY(!app.logs().contains(QChar::ReplacementCharacter));
+        QCOMPARE(app.logs().count("Skipped oversized receiver line"), 1);
+        QVERIFY(!app.logs().contains("end of warning"));
+        app.stopReceiver();
+        QVERIFY(app.logs().contains("[STDERR] end of warning\n"));
+        QVERIFY(app.logs().contains("end of output\n"));
+        QVERIFY(app.logs().size() <= 100000);
+    }
+
+    void mprisTrackChanges()
+    {
+        QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,
+                                       "ArtworkUploadsEnabled":false})"));
+        AppController app;
+        // Exercise the exported properties and signal without connecting to a session bus.
+        QDBusAbstractAdaptor *player = nullptr;
+        for (auto *adaptor : app.findChildren<QDBusAbstractAdaptor *>()) {
+            if (adaptor->metaObject()->indexOfProperty("PlaybackStatus") >= 0)
+                player = adaptor;
+        }
+        QVERIFY(player);
+        QSignalSpy seeks(player, SIGNAL(Seeked(qlonglong)));
+        QVERIFY(seeks.isValid());
+        const auto trackId = [player] {
+            return player->property("Metadata").toMap().value("mpris:trackid").value<QDBusObjectPath>().path();
+        };
+
+        // The first Shairport clock can precede the title. Keep it for that track only.
+        metadata(app, "prgr", "0/220500/441000");
+        QCOMPARE(player->property("Position").toLongLong(), 0);
+        metadata(app, "minm", "First", "core");
+        QCOMPARE(player->property("Position").toLongLong(), 5'000'000);
+        const auto first = trackId();
+        QVERIFY(!first.isEmpty());
+        metadata(app, "paus", {});
+        metadata(app, "minm", "First", "core");
+        metadata(app, "asar", "Artist", "core");
+        QCOMPARE(trackId(), first);
+        QCOMPARE(app.progressSeconds(), 5);
+        QCOMPARE(app.lengthSeconds(), 10);
+
+        metadata(app, "minm", "Second", "core");
+        const auto second = trackId();
+        QVERIFY(!second.isEmpty() && second != first);
+        QCOMPARE(player->property("PlaybackStatus").toString(), "Paused");
+        QCOMPARE(app.progressSeconds(), 0);
+        QCOMPARE(app.lengthSeconds(), 0);
+        QVERIFY(!player->property("Metadata").toMap().contains("mpris:length"));
+        metadata(app, "prgr", "0/0/882000");
+        QCOMPARE(trackId(), second);
+        QVERIFY(seeks.isEmpty());
+
+        // A real reposition while paused still reaches desktop clients in microseconds.
+        metadata(app, "prgr", "0/132300/882000");
+        QCOMPARE(seeks.size(), 1);
+        QCOMPARE(seeks.first().first().toLongLong(), 3'000'000);
+        QCOMPARE(player->property("PlaybackStatus").toString(), "Paused");
+        metadata(app, "pend", {});
+        metadata(app, "pbeg", {});
+        metadata(app, "minm", "Second", "core");
+        QVERIFY(!trackId().isEmpty() && trackId() != second);
+        QCOMPARE(seeks.size(), 1);
+    }
+
+    void privateReceiverFiles()
+    {
+        QVERIFY(writeFile(settings, R"({"Provider":"shairport","DiscordEnabled":false})"));
+        const QStringList legacyFiles = {"shairport-metadata", "shairport-sync.conf", "uxplay.dacp", "albumart.png"};
+        for (const QString &name : legacyFiles)
+            QVERIFY(writeFile(home.filePath("uiplay/" + name), "keep"));
+
+        QVERIFY(script("shairport-sync", "exec /bin/sleep 30\n"));
+        AppController app;
+        app.startReceiver();
+        QVERIFY(app.running());
+        for (const QString &name : legacyFiles) {
+            QFile file(home.filePath("uiplay/" + name));
+            QVERIFY2(QFileInfo(file).isFile(), qPrintable(name));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), "keep");
+        }
+
+        QDir config(home.filePath("uiplay"));
+        const auto sessions = [&] { return config.entryList(QDir::Dirs | QDir::NoDotAndDotDot); };
+        QCOMPARE(sessions().size(), 1);
+        const QString old = config.filePath(sessions().first());
+        QVERIFY(!QFileInfo(old).permissions().testAnyFlags(QFile::ReadGroup | QFile::ReadOther));
+        QVERIFY(QFileInfo::exists(old + "/shairport-metadata"));
+        QVERIFY(QFileInfo::exists(old + "/shairport-sync.conf"));
+        AppController second;
+        second.startReceiver();
+        QVERIFY(second.running());
+        QCOMPARE(sessions().size(), 2);
+        app.restartReceiver();
+        QVERIFY(app.running());
+        QVERIFY(!QFileInfo::exists(old));
+        QCOMPARE(sessions().size(), 2);
+        app.stopReceiver();
+        QCOMPARE(sessions().size(), 1);
+        QVERIFY(second.running());
+        second.stopReceiver();
+        QVERIFY(sessions().isEmpty());
+
+        // Starting can also fail after the directory and reader were created.
+        QVERIFY(writeFile(home.filePath("shairport-sync"), "#!/missing-interpreter\n"));
+        app.startReceiver();
+        QVERIFY(!app.running());
+        QVERIFY(sessions().isEmpty());
+        for (const QString &name : legacyFiles) {
+            QFile file(config.filePath(name));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), "keep");
+        }
+    }
+
+    void liveControls()
+    {
+        QVERIFY(writeFile(settings, R"({"Provider":"uxplay","VisualizerEnabled":false,
+                                       "DiscordEnabled":false,"ArtworkUploadsEnabled":false})"));
+        QVERIFY(script("stdbuf", "shift\nexec \"$@\"\n"));
+        QVERIFY(script("uxplay", "echo 'Title: Sample'\nexec /bin/sleep 30\n"));
+        QVERIFY(writeFile(home.filePath("pcm"), QByteArray(8192, '\x20')));
+        QVERIFY(script("parec", "/bin/cat \"$HOME/pcm\"\nexec /bin/sleep 30\n"));
+        QLocalServer server;
+        QVERIFY(server.listen(home.filePath("discord-ipc-0")));
+        {
+            AppController app;
+            app.startReceiver();
+            QTRY_COMPARE(app.title(), "Sample");
+            QSignalSpy restarts(&app, &AppController::runningChanged);
+            const QVariantList silent(12, 0.0);
+            QCOMPARE(app.visualizerLevels(), silent);
+            QVERIFY(!server.hasPendingConnections());
+
+            QVERIFY(app.applyPreferences(" UiPlay ", "uxplay", true, false, false).isEmpty());
+            QTRY_VERIFY(app.visualizerLevels().first().toDouble() > 0);
+            QVERIFY(!server.hasPendingConnections());
+            QVERIFY(app.applyPreferences("UiPlay", "uxplay", false, true, false).isEmpty());
+            QCOMPARE(app.visualizerLevels(), silent);
+
+            QTRY_VERIFY(server.hasPendingConnections());
+            auto *socket = server.nextPendingConnection();
+            QJsonObject frame;
+            readFrame(socket, 0, frame);
+            QCOMPARE(frame.value("v").toInt(), 1);
+            const QByteArray ready = R"({"evt":"READY"})";
+            QByteArray header(8, '\0');
+            qToLittleEndian<quint32>(1, header.data());
+            qToLittleEndian<quint32>(ready.size(), header.data() + 4);
+            socket->write(header + ready);
+            readFrame(socket, 1, frame);
+            QCOMPARE(frame.value("args").toObject().value("activity").toObject().value("details"), "Sample");
+
+            QVERIFY(app.applyPreferences("UiPlay", "uxplay", false, false, false).isEmpty());
+            readFrame(socket, 1, frame);
+            QVERIFY(frame.value("args").toObject().value("activity").isNull());
+            QTRY_COMPARE(socket->state(), QLocalSocket::UnconnectedState);
+            QVERIFY(restarts.isEmpty());
+            QCOMPARE(app.title(), "Sample");
+
+            QVERIFY(app.applyPreferences("New name", "uxplay", false, false, false).isEmpty());
+            QCOMPARE(restarts.size(), 2);
+            QTRY_COMPARE(app.title(), "Sample");
+            app.restartReceiver();
+            QCOMPARE(restarts.size(), 4);
+            QTRY_COMPARE(app.title(), "Sample");
+            QCOMPARE(app.visualizerLevels(), silent);
+            QVERIFY(!server.hasPendingConnections());
+        }
+
+        AppController reopened;
+        QCOMPARE(reopened.receiverName(), "New name");
+        QVERIFY(!reopened.discordEnabled());
+        QVERIFY(!reopened.visualizerEnabled());
+        QVERIFY(!reopened.artworkUploadsEnabled());
+    }
+
+    void artworkControl()
+    {
+        QVERIFY(writeFile(settings, R"({"Provider":"uxplay","VisualizerEnabled":false,
+                                       "DiscordEnabled":false,"ArtworkUploadsEnabled":false})"));
+        qputenv("UIPLAY_APP_SECRET", "test-only");
+        ArtNetwork network;
+        QVERIFY(script("stdbuf", "shift\nexec \"$@\"\n"));
+        QVERIFY(script("uxplay", "exec /bin/sleep 30\n"));
+        AppController app(nullptr, &network);
+        app.startReceiver();
+        QVERIFY(app.running());
+        const QByteArray one = "P6\n1 1\n255\nabc", two = "P6\n1 1\n255\ndef";
+        metadata(app, "cdid", "test-sender");
+        metadata(app, "PICT", one);
+        QVERIFY(!app.albumArt().isEmpty());
+        QVERIFY(network.requests.isEmpty());
+        QVERIFY(app.applyPreferences("UiPlay", "uxplay", false, false, true).isEmpty());
+        QVERIFY(network.requests.isEmpty());
+
+        metadata(app, "PICT", two);
+        QCOMPARE(network.requests.size(), 1);
+        QCOMPARE(network.requests.last()->url().path(), "/auth");
+        network.requests.last()->complete("test-token");
+        QCOMPARE(network.requests.size(), 2);
+        QCOMPARE(network.requests.last()->url().path(), "/upload");
+        QCOMPARE(network.uploaded, two);
+        network.requests.last()->complete("https://example.invalid/cover.png");
+        QCOMPARE(app.remoteAlbumArt(), "https://example.invalid/cover.png");
+        const auto local = app.albumArt();
+        const auto accent = app.accentColor();
+        QSignalSpy changed(&app, &AppController::nowPlayingChanged);
+        QVERIFY(app.applyPreferences("UiPlay", "uxplay", false, false, false).isEmpty());
+        QCOMPARE(changed.size(), 1);
+        QVERIFY(app.remoteAlbumArt().isEmpty());
+        QCOMPARE(app.albumArt(), local);
+        QCOMPARE(app.accentColor(), accent);
+
+        QVERIFY(app.applyPreferences("UiPlay", "uxplay", false, false, true).isEmpty());
+        metadata(app, "PICT", one);
+        QCOMPARE(network.requests.size(), 3);
+        QCOMPARE(network.requests.last()->url().path(), "/auth");
+        network.requests.last()->complete("fresh");
+        QCOMPARE(network.requests.size(), 4);
+        metadata(app, "PICT", two); // queued behind the previous cover
+        QVERIFY(app.applyPreferences("UiPlay", "uxplay", false, false, false).isEmpty());
+        QCOMPARE(network.requests.last()->error(), QNetworkReply::OperationCanceledError);
+        metadata(app, "PICT", one);
+        QVERIFY(app.remoteAlbumArt().isEmpty());
+        QCOMPARE(network.requests.size(), 4);
+        QVERIFY(!app.logs().contains("test-token"));
+        QVERIFY(!app.logs().contains("test-only"));
+    }
+};
+
+QTEST_MAIN(AppControllerTest)
+#include "tst_appcontroller.moc"

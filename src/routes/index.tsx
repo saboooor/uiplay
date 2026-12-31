@@ -90,15 +90,14 @@ export default component$(() => {
                   {UiPlayStore.NowPlaying.Artist}
                 </p>
               )}
-              <p class="text-xl font-light tracking-tight text-gray-500 lg:text-2xl">
-                {UiPlayStore.NowPlaying.Album && (
-                  <span>{UiPlayStore.NowPlaying.Album}</span>
-                )}
-                {' - '}
-                {UiPlayStore.NowPlaying.Genre && (
-                  <span>{UiPlayStore.NowPlaying.Genre}</span>
-                )}
-              </p>
+              {(UiPlayStore.NowPlaying.Album ||
+                UiPlayStore.NowPlaying.Genre) && (
+                <p class="text-xl font-light tracking-tight text-gray-500 lg:text-2xl">
+                  {[UiPlayStore.NowPlaying.Album, UiPlayStore.NowPlaying.Genre]
+                    .filter(Boolean)
+                    .join(' - ')}
+                </p>
+              )}
               {UiPlayStore.NowPlaying.Progress &&
                 UiPlayStore.NowPlaying.Remaining &&
                 UiPlayStore.NowPlaying.Length &&

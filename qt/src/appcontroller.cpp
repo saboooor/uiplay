@@ -4,6 +4,7 @@
 #include "discordrpc.h"
 #include "audioanalyzer.h"
 
+#include <QBuffer>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -12,10 +13,12 @@
 #include <QHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QImage>
+#include <QImageReader>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QNetworkProxy>
@@ -24,6 +27,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QUrlQuery>
 
@@ -31,19 +35,33 @@
 #include <sys/stat.h>
 #include <utility>
 
+static constexpr qsizetype maxLogCharacters = 100'000;
+
 static bool validProvider(const QString &provider)
 {
     return provider == QStringLiteral("shairport") || provider == QStringLiteral("uxplay");
 }
 
-AppController::AppController(QObject *parent) : QObject(parent)
+AppController::AppController(QObject *parent, QNetworkAccessManager *artNetwork)
+    : QObject(parent), m_artNetwork(artNetwork ? artNetwork : new QNetworkAccessManager(this))
 {
     m_accentColor = QGuiApplication::palette().highlight().color();
     m_dacpNetwork.setProxy(QNetworkProxy::NoProxy);
     QDir().mkpath(configPath());
-    QFile settings(configPath(QStringLiteral("settings.json")));
-    if (settings.open(QIODevice::ReadOnly)) {
-        const QJsonObject object = QJsonDocument::fromJson(settings.readAll()).object();
+    QJsonObject object;
+    const QString error = readSettings(object);
+    if (!error.isEmpty()) {
+        // Never turn a previously disabled integration on because a file was damaged.
+        appendLog(error);
+    } else {
+        const auto enabled = [&object](const QString &key) {
+            // Preserve the existing behavior of older settings with no switches.
+            const QJsonValue value = object.value(key);
+            return value.isUndefined() || value.toBool();
+        };
+        m_options = {enabled(QStringLiteral("VisualizerEnabled")),
+                     enabled(QStringLiteral("DiscordEnabled")),
+                     enabled(QStringLiteral("ArtworkUploadsEnabled"))};
         const QString name = object.value(QStringLiteral("Name")).toString().trimmed();
         const QString provider = object.value(QStringLiteral("Provider")).toString();
         if (!name.isEmpty())
@@ -59,16 +77,23 @@ AppController::AppController(QObject *parent) : QObject(parent)
     m_progressStatusTimer.setSingleShot(true);
     connect(&m_progressStatusTimer, &QTimer::timeout, this, [this] { setPlaying(false); });
     m_mpris = new MprisService(this, this);
-    m_discord = new DiscordRpc(this, this);
+    if (m_options.discord)
+        m_discord = new DiscordRpc(this, this);
     m_audioAnalyzer = new AudioAnalyzer(this);
     connect(m_audioAnalyzer, &AudioAnalyzer::levelsChanged,
             this, &AppController::visualizerLevelsChanged);
-    m_audioAnalyzer->start();
+    const auto updateCapture = [this] {
+        m_audioAnalyzer->setActive(m_options.visualizer && running() && !m_title.isEmpty() && m_playing);
+    };
+    connect(this, &AppController::nowPlayingChanged, this, updateCapture);
+    connect(this, &AppController::runningChanged, this, updateCapture);
+    connect(this, &AppController::settingsChanged, this, updateCapture);
 }
 
 AppController::~AppController()
 {
     stopReceiver();
+    clearUploadedArt();
 }
 
 bool AppController::running() const
@@ -97,22 +122,47 @@ void AppController::setProvider(const QString &value)
     emit settingsChanged();
 }
 
-void AppController::saveSettings()
+QString AppController::readSettings(QJsonObject &settings) const
 {
-    writeSettings(m_receiverName.trimmed(), m_provider);
+    QFile file(configPath(QStringLiteral("settings.json")));
+    const QFileInfo info(file);
+    const QFileInfo directory(configPath());
+    if (!info.exists() && !info.isSymLink() && directory.isDir()
+        && directory.isExecutable() && directory.isReadable())
+        return {};
+    if (!info.isFile() || !file.open(QIODevice::ReadOnly))
+        return tr("Cannot read %1. Check the file and its permissions.").arg(file.fileName());
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
+    if (file.error() != QFile::NoError || !document.isObject())
+        return tr("Cannot load %1. Repair the settings file before saving.").arg(file.fileName());
+    settings = document.object();
+    return {};
 }
 
-QString AppController::writeSettings(const QString &name, const QString &provider)
+void AppController::saveSettings()
 {
+    writeSettings(m_receiverName.trimmed(), m_provider, m_options);
+}
+
+QString AppController::writeSettings(const QString &name, const QString &provider, Options options)
+{
+    QJsonObject settings;
     QString error;
-    if (name.isEmpty()) {
+    if (name.isEmpty())
         error = tr("Enter an AirPlay receiver name.");
-    } else if (!validProvider(provider)) {
+    else if (!validProvider(provider))
         error = tr("Select a supported receiver provider.");
-    } else {
+    else
+        error = readSettings(settings);
+
+    if (error.isEmpty()) {
+        settings.insert(QStringLiteral("Name"), name);
+        settings.insert(QStringLiteral("Provider"), provider);
+        settings.insert(QStringLiteral("VisualizerEnabled"), options.visualizer);
+        settings.insert(QStringLiteral("DiscordEnabled"), options.discord);
+        settings.insert(QStringLiteral("ArtworkUploadsEnabled"), options.artworkUploads);
         QSaveFile file(configPath(QStringLiteral("settings.json")));
-        const QByteArray data = QJsonDocument(QJsonObject{{QStringLiteral("Name"), name},
-                                                          {QStringLiteral("Provider"), provider}}).toJson();
+        const QByteArray data = QJsonDocument(settings).toJson();
         if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
             error = tr("Failed to save settings: %1").arg(file.errorString());
     }
@@ -123,14 +173,42 @@ QString AppController::writeSettings(const QString &name, const QString &provide
 
 QString AppController::applySettings(const QString &name, const QString &provider)
 {
+    return commitSettings(name.trimmed(), provider, m_options, true);
+}
+
+QString AppController::applyPreferences(const QString &name, const QString &provider,
+                                        bool visualizer, bool discord, bool artworkUploads)
+{
     const QString trimmedName = name.trimmed();
-    const QString error = writeSettings(trimmedName, provider);
+    const bool restart = !running() || trimmedName != m_receiverName || provider != m_provider;
+    return commitSettings(trimmedName, provider, {visualizer, discord, artworkUploads}, restart);
+}
+
+QString AppController::commitSettings(const QString &name, const QString &provider, Options options, bool restart)
+{
+    const QString error = writeSettings(name, provider, options);
     if (!error.isEmpty())
         return error;
-    setReceiverName(trimmedName);
-    setProvider(provider);
-    stopReceiver();
-    startReceiver();
+
+    m_receiverName = name;
+    m_provider = provider;
+    m_options = options;
+    if (!options.discord)
+        delete std::exchange(m_discord, nullptr);
+    if (!options.artworkUploads) {
+        const bool hadRemoteArt = !m_remoteAlbumArt.isEmpty();
+        m_authToken.clear();
+        clearUploadedArt();
+        if (hadRemoteArt)
+            emit nowPlayingChanged();
+    }
+    if (restart)
+        stopReceiver();
+    if (options.discord && !m_discord)
+        m_discord = new DiscordRpc(this, this);
+    emit settingsChanged();
+    if (restart)
+        startReceiver();
     return {};
 }
 
@@ -170,21 +248,30 @@ void AppController::startReceiver()
     if (selected != m_provider)
         appendLog(QStringLiteral("Selected provider is unavailable; using %1.").arg(selected));
 
-    // A previous process may have exited before removing its DACP credentials.
-    QFile::remove(configPath(QStringLiteral("uxplay.dacp")));
+    // Flatpak launches the receiver on the host, which must be able to see
+    // these paths. Each process gets its own private directory beside settings.
+    auto session = std::make_unique<QTemporaryDir>(configPath(QStringLiteral("receiver-XXXXXX")));
+    if (!session->isValid()) {
+        appendLog(tr("Failed to create receiver directory: %1").arg(session->errorString()));
+        return;
+    }
     if (selected == QStringLiteral("shairport")) {
-        if (!prepareMetadataPipe())
-            return;
-        const QString config = configPath(QStringLiteral("shairport-sync.conf"));
-        QFile file(config);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            appendLog(QStringLiteral("Failed to create Shairport configuration."));
+        const QString pipe = session->filePath(QStringLiteral("shairport-metadata"));
+        if (::mkfifo(QFile::encodeName(pipe).constData(), 0600) != 0) {
+            appendLog(tr("Failed to create Shairport metadata pipe."));
             return;
         }
-        file.write("general = {\n  dbus_service_bus = \"session\";\n  mpris_service_bus = \"session\";\n};\n");
+        const QString config = session->filePath(QStringLiteral("shairport-sync.conf"));
+        const QByteArray contents = "general = {\n  dbus_service_bus = \"session\";\n"
+                                    "  mpris_service_bus = \"session\";\n};\n";
+        QFile file(config);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)
+            || file.write(contents) != contents.size() || !file.flush()) {
+            appendLog(tr("Failed to create Shairport configuration: %1").arg(file.errorString()));
+            return;
+        }
         file.close();
 
-        const QString pipe = configPath(QStringLiteral("shairport-metadata"));
         m_metadataReader = new MetadataReader(pipe, this);
         // The QThread object lives on the UI thread. Use it as the context so
         // destroying this reader also drops its queued events on restart.
@@ -202,8 +289,8 @@ void AppController::startReceiver()
     } else {
         m_receiver.setProgram(QStringLiteral("stdbuf"));
         m_receiver.setArguments({QStringLiteral("-oL"), QStringLiteral("uxplay"), QStringLiteral("-n"),
-                                 m_receiverName, QStringLiteral("-ca"), configPath(QStringLiteral("albumart.png")),
-                                 QStringLiteral("-dacp"), configPath(QStringLiteral("uxplay.dacp")),
+                                 m_receiverName, QStringLiteral("-ca"), session->filePath(QStringLiteral("albumart.png")),
+                                 QStringLiteral("-dacp"), session->filePath(QStringLiteral("uxplay.dacp")),
                                  QStringLiteral("-async")});
         sanitizeAppImageEnvironment();
     }
@@ -216,6 +303,7 @@ void AppController::startReceiver()
         m_receiver.setArguments(hostArguments);
     }
 
+    m_sessionDir = std::move(session);
     appendLog(QStringLiteral("Starting %1 receiver…").arg(selected));
     ++m_receiverSession;
     m_requestedPlaying.reset();
@@ -243,51 +331,63 @@ void AppController::restartReceiver()
     applySettings(m_receiverName, m_provider);
 }
 
-bool AppController::prepareMetadataPipe()
-{
-    const QByteArray path = QFile::encodeName(configPath(QStringLiteral("shairport-metadata")));
-    struct stat info {};
-    if (::stat(path.constData(), &info) == 0) {
-        if (S_ISFIFO(info.st_mode))
-            return true;
-        if (!QFile::remove(QString::fromLocal8Bit(path))) {
-            appendLog(QStringLiteral("Could not replace existing metadata path."));
-            return false;
-        }
-    }
-    if (::mkfifo(path.constData(), 0600) != 0) {
-        appendLog(QStringLiteral("Failed to create Shairport metadata pipe."));
-        return false;
-    }
-    return true;
-}
-
 void AppController::readStandardOutput()
 {
-    m_stdoutBuffer += m_receiver.readAllStandardOutput();
-    m_stdoutBuffer.replace('\r', '\n');
-    qsizetype newline = 0;
-    while ((newline = m_stdoutBuffer.indexOf('\n')) >= 0) {
-        const QString line = QString::fromUtf8(m_stdoutBuffer.first(newline)).trimmed();
-        m_stdoutBuffer.remove(0, newline + 1);
-        if (!line.isEmpty()) {
-            appendLog(line);
-            parseReceiverLine(line);
-        }
-    }
+    consumeOutput(QProcess::StandardOutput, m_receiver.readAllStandardOutput());
 }
 
 void AppController::readStandardError()
 {
-    const QStringList lines = QString::fromUtf8(m_receiver.readAllStandardError()).split(QLatin1Char('\n'));
-    for (const QString &line : lines)
-        if (!line.trimmed().isEmpty())
-            appendLog(QStringLiteral("[STDERR] %1").arg(line.trimmed()));
+    consumeOutput(QProcess::StandardError, m_receiver.readAllStandardError());
+}
+
+void AppController::consumeOutput(QProcess::ProcessChannel channel, QByteArray bytes, bool final)
+{
+    const bool isError = channel == QProcess::StandardError;
+    auto &buffer = isError ? m_stderrBuffer : m_stdoutBuffer;
+    if (final)
+        bytes += '\n';
+    // Scan only the new bytes. A partial line can end inside a UTF-8 character.
+    bytes.replace('\r', '\n');
+    qsizetype offset = 0;
+    while (offset < bytes.size()) {
+        const qsizetype newline = bytes.indexOf('\n', offset);
+        const qsizetype end = newline < 0 ? bytes.size() : newline;
+        const QByteArrayView part(bytes.constData() + offset, end - offset);
+        constexpr qsizetype maxLineBytes = 4 * maxLogCharacters;
+        if (!buffer.discarding && buffer.pending.size() + part.size() > maxLineBytes) {
+            // Discard through the delimiter so a suffix cannot become a new event.
+            buffer.pending.clear();
+            buffer.discarding = true;
+            appendLog(tr("Skipped oversized receiver line."));
+        }
+        if (newline < 0) {
+            if (!buffer.discarding)
+                buffer.pending.append(part);
+            return;
+        }
+        if (!buffer.discarding) {
+            QByteArrayView lineBytes = part;
+            if (!buffer.pending.isEmpty()) {
+                buffer.pending.append(part);
+                lineBytes = buffer.pending;
+            }
+            const QString line = QString::fromUtf8(lineBytes).trimmed();
+            if (!line.isEmpty()) {
+                appendLog(isError ? QStringLiteral("[STDERR] ") + line : line);
+                if (!isError && !final)
+                    parseReceiverLine(line);
+            }
+        }
+        buffer = {};
+        offset = newline + 1;
+    }
 }
 
 void AppController::receiverFinished(int exitCode, QProcess::ExitStatus status)
 {
-    appendLog(QString::fromUtf8(m_stdoutBuffer).trimmed());
+    consumeOutput(QProcess::StandardOutput, m_receiver.readAllStandardOutput(), true);
+    consumeOutput(QProcess::StandardError, m_receiver.readAllStandardError(), true);
     resetSession();
     appendLog(QStringLiteral("Receiver stopped (exit %1%2).").arg(exitCode).arg(
         status == QProcess::CrashExit ? QStringLiteral(", crashed") : QString()));
@@ -299,9 +399,12 @@ void AppController::appendLog(const QString &line)
     if (line.isEmpty())
         return;
     m_logs += line + QLatin1Char('\n');
-    constexpr qsizetype maximum = 100000;
-    if (m_logs.size() > maximum)
-        m_logs.remove(0, m_logs.size() - maximum);
+    if (m_logs.size() > maxLogCharacters) {
+        qsizetype start = m_logs.size() - maxLogCharacters;
+        if (m_logs[start].isLowSurrogate())
+            ++start;
+        m_logs.remove(0, start);
+    }
     emit logsChanged();
 }
 
@@ -316,18 +419,42 @@ void AppController::parseReceiverLine(const QString &line)
             it = expressions.insert(key, QRegularExpression(key));
         return it->match(line);
     };
-    auto readField = [&line](const QString &prefix, QString &field) {
-        if (!line.startsWith(prefix))
+    auto readField = [&line](const QString &key, QString &field) {
+        if (!line.startsWith(key))
             return false;
-        field = line.sliced(prefix.size());
+        // Trimming UxPlay output turns an explicit empty field into just its key.
+        if (line.size() == key.size())
+            field.clear();
+        else if (line[key.size()].isSpace())
+            field = line.sliced(key.size() + 1);
+        else
+            return false;
         return true;
     };
 
     QRegularExpressionMatch match;
-    if (readField(QStringLiteral("Title: "), m_title)
-        || readField(QStringLiteral("Artist: "), m_artist)
-        || readField(QStringLiteral("Album: "), m_album)
-        || readField(QStringLiteral("Genre: "), m_genre))
+    QString title;
+    if (readField(QStringLiteral("Title:"), title)) {
+        if (title == m_title)
+            return;
+        // Progress can arrive before the first title. Only retire a clock that
+        // belonged to a named track, and keep the receiver's play/pause state.
+        const bool replacing = !m_title.isEmpty();
+        if (replacing) {
+            m_progressStatusTimer.stop();
+            m_progressSeconds = 0;
+            m_lengthSeconds = 0;
+        }
+        m_title = std::move(title);
+        if (!m_title.isEmpty())
+            ++m_trackSerial;
+        // Publish the new track before progress so MPRIS won't report a seek.
+        emit nowPlayingChanged();
+        if (replacing)
+            emit progressChanged();
+    } else if (readField(QStringLiteral("Artist:"), m_artist)
+               || readField(QStringLiteral("Album:"), m_album)
+               || readField(QStringLiteral("Genre:"), m_genre))
         emit nowPlayingChanged();
     else if ((match = capture("audio progress \\(min:sec\\):\\s*(\\d+:\\d+);\\s*remaining:\\s*(\\d+:\\d+);\\s*track length\\s*(\\d+:\\d+)")).hasMatch()) {
         const int position = parseTime(match.captured(1));
@@ -347,8 +474,10 @@ void AppController::parseReceiverLine(const QString &line)
         }
     } else if (line == QStringLiteral("Playback started") || line == QStringLiteral("Playback resumed")) {
         setPlaying(true);
-    } else if (line == QStringLiteral("Playback paused") || line == QStringLiteral("Playback ended")) {
+    } else if (line == QStringLiteral("Playback paused")) {
         setPlaying(false);
+    } else if (line == QStringLiteral("Playback ended")) {
+        clearPlayback();
     } else if ((match = capture("connection request from (.*) with deviceID = (.*)")).hasMatch()) {
         setCurrentDeviceId(match.captured(2));
         updateDevice(m_currentDeviceId, match.captured(1));
@@ -374,21 +503,41 @@ void AppController::parseReceiverLine(const QString &line)
         }
         emit devicesChanged();
     } else if ((match = capture("Connection closed for socket (.*)")).hasMatch()) {
+        bool current = false;
         for (QVariant &entry : m_devices) {
             QVariantMap device = entry.toMap();
             if (device.value(QStringLiteral("socket")).toString() == match.captured(1)) {
+                if (device.value(QStringLiteral("deviceId")).toString() == m_currentDeviceId)
+                    current = true;
                 device[QStringLiteral("connected")] = false;
+                device.remove(QStringLiteral("socket"));
                 entry = device;
             }
         }
+        if (current)
+            setCurrentDeviceId({});
+        if (m_socket == match.captured(1))
+            m_socket.clear();
         emit devicesChanged();
     } else if (line.contains(QStringLiteral("coverart size"))) {
-        loadAlbumArt();
+        if (capture("coverart size\\s+0+\\b").hasMatch()) {
+            clearAlbumArt();
+        } else {
+            QFile file(m_sessionDir->filePath(QStringLiteral("albumart.png")));
+            if (file.open(QIODevice::ReadOnly))
+                setAlbumArt(file.readAll(), false);
+        }
     }
 }
 
 void AppController::handleMetadata(const QString &kind, const QString &code, const QByteArray &data)
 {
+    // Cover images can be several megabytes. Handle the bytes before decoding text.
+    if (kind == QStringLiteral("ssnc") && code == QStringLiteral("PICT")) {
+        appendLog(QStringLiteral("coverart size %1").arg(data.size()));
+        setAlbumArt(data, true);
+        return;
+    }
     const QString value = QString::fromUtf8(data);
     QString line;
     if (kind == QStringLiteral("core") && code == QStringLiteral("minm")) line = QStringLiteral("Title: %1").arg(value);
@@ -436,15 +585,6 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
                            formatTime(length / 44100)));
         setProgress(position / 44100, length / 44100);
         return;
-    } else if (kind == QStringLiteral("ssnc") && code == QStringLiteral("PICT")) {
-        if (data.isEmpty())
-            return;
-        QSaveFile art(configPath(QStringLiteral("albumart.png")));
-        if (!art.open(QIODevice::WriteOnly) || art.write(data) != data.size() || !art.commit()) {
-            appendLog(tr("Failed to save album art: %1").arg(art.errorString()));
-            return;
-        }
-        line = QStringLiteral("coverart size %1").arg(data.size());
     }
     if (!line.isEmpty()) {
         appendLog(line);
@@ -456,18 +596,12 @@ void AppController::setCurrentDeviceId(const QString &id)
 {
     if (!id.isEmpty() && id == m_currentDeviceId)
         return;
-    const bool clearArt = !m_currentDeviceId.isEmpty() && !m_albumArt.isEmpty();
+    // A device ID can arrive after its first metadata. Only discard a known
+    // previous sender's track when switching devices.
+    if (!m_currentDeviceId.isEmpty())
+        clearPlayback();
     m_currentDeviceId = id;
     m_authToken.clear();
-    m_lastArtHash.clear();
-    m_pendingArt.clear();
-    if (auto reply = std::exchange(m_artReply, nullptr))
-        reply->abort();
-    if (clearArt) {
-        m_albumArt.clear();
-        m_remoteAlbumArt.clear();
-        emit nowPlayingChanged();
-    }
 }
 
 void AppController::updateDevice(const QString &id, const QString &name)
@@ -497,61 +631,84 @@ void AppController::forgetDevice(const QString &deviceId)
     emit devicesChanged();
 }
 
-void AppController::loadAlbumArt()
+static QColor artworkAccent(const QImage &artwork)
 {
-    const QString path = configPath(QStringLiteral("albumart.png"));
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
+    QHash<quint16, QPair<int, QColor>> colors;
+    for (int y = 0; y < artwork.height(); ++y) {
+        for (int x = 0; x < artwork.width(); ++x) {
+            const QColor color = artwork.pixelColor(x, y);
+            if (color.alpha() < 128)
+                continue;
+            const int lightness = color.lightness();
+            if (lightness < 22 || lightness > 238)
+                continue;
+            const quint16 key = quint16((color.red() >> 3) << 10)
+                                | quint16((color.green() >> 3) << 5)
+                                | quint16(color.blue() >> 3);
+            auto &bucket = colors[key];
+            ++bucket.first;
+            bucket.second = color;
+        }
+    }
+    double bestScore = -1.0;
+    QColor dominant;
+    for (auto iterator = colors.cbegin(); iterator != colors.cend(); ++iterator) {
+        const QColor color = iterator.value().second;
+        const double saturation = color.hsvSaturationF();
+        const double score = iterator.value().first * (0.35 + saturation * 0.65);
+        if (score > bestScore) {
+            bestScore = score;
+            dominant = color;
+        }
+    }
+    if (!dominant.isValid())
+        return QGuiApplication::palette().highlight().color();
+
+    // Keep accents legible against both light and dark Plasma themes.
+    if (dominant.lightness() < 70)
+        return dominant.lighter(150);
+    if (dominant.lightness() > 205)
+        return dominant.darker(125);
+    return dominant;
+}
+
+void AppController::setAlbumArt(const QByteArray &data, bool saveToDisk)
+{
+    if (data.isEmpty()) {
+        clearAlbumArt();
         return;
-    const QByteArray data = file.readAll();
-    if (data.isEmpty())
-        return;
+    }
     const QByteArray hash = QCryptographicHash::hash(data, QCryptographicHash::Sha256);
     if (hash == m_lastArtHash) {
         if (!m_artReply && m_remoteAlbumArt.isEmpty())
             uploadAlbumArt(data);
         return;
     }
-    const QImage artwork = QImage::fromData(data).scaled(
-        64, 64, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    if (!artwork.isNull()) {
-        QHash<quint16, QPair<int, QColor>> colors;
-        for (int y = 0; y < artwork.height(); ++y) {
-            for (int x = 0; x < artwork.width(); ++x) {
-                const QColor color = artwork.pixelColor(x, y);
-                if (color.alpha() < 128)
-                    continue;
-                const int lightness = color.lightness();
-                if (lightness < 22 || lightness > 238)
-                    continue;
-                const quint16 key = quint16((color.red() >> 3) << 10)
-                                    | quint16((color.green() >> 3) << 5)
-                                    | quint16(color.blue() >> 3);
-                auto &bucket = colors[key];
-                ++bucket.first;
-                bucket.second = color;
-            }
+    // Ask the decoder for only the pixels used by the accent color calculation.
+    QBuffer buffer;
+    buffer.setData(data);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer);
+    reader.setScaledSize(QSize(64, 64));
+    const QImage artwork = reader.read();
+    if (artwork.isNull()) {
+        appendLog(tr("Invalid album art: %1").arg(reader.errorString()));
+        clearAlbumArt();
+        return;
+    }
+    const QString path = m_sessionDir->filePath(QStringLiteral("albumart.png"));
+    if (saveToDisk) {
+        QSaveFile art(path);
+        if (!art.open(QIODevice::WriteOnly) || art.write(data) != data.size() || !art.commit()) {
+            appendLog(tr("Failed to save album art: %1").arg(art.errorString()));
+            clearAlbumArt();
+            return;
         }
-        double bestScore = -1.0;
-        QColor dominant = m_accentColor;
-        for (auto iterator = colors.cbegin(); iterator != colors.cend(); ++iterator) {
-            const QColor color = iterator.value().second;
-            const double saturation = color.hsvSaturationF();
-            const double score = iterator.value().first * (0.35 + saturation * 0.65);
-            if (score > bestScore) {
-                bestScore = score;
-                dominant = color;
-            }
-        }
-        if (bestScore >= 0.0 && dominant != m_accentColor) {
-            // Keep accents legible against both light and dark Plasma themes.
-            if (dominant.lightness() < 70)
-                dominant = dominant.lighter(150);
-            else if (dominant.lightness() > 205)
-                dominant = dominant.darker(125);
-            m_accentColor = dominant;
-            emit accentColorChanged();
-        }
+    }
+    const QColor accent = artworkAccent(artwork);
+    if (accent != m_accentColor) {
+        m_accentColor = accent;
+        emit accentColorChanged();
     }
     m_lastArtHash = hash;
     m_remoteAlbumArt.clear();
@@ -562,27 +719,19 @@ void AppController::loadAlbumArt()
 
 void AppController::resetSession()
 {
-    if (m_metadataReader) {
-        // Keep a reader on the FIFO during shutdown. A final wake-up write
-        // can otherwise race the worker's exit and raise SIGPIPE.
-        QFile guard(configPath(QStringLiteral("shairport-metadata")));
-        if (!guard.open(QIODevice::ReadWrite | QIODevice::ExistingOnly))
-            appendLog(tr("Failed to open metadata pipe for shutdown: %1").arg(guard.errorString()));
-        delete m_metadataReader;
-        m_metadataReader = nullptr;
-    }
-    QFile::remove(configPath(QStringLiteral("uxplay.dacp")));
-    m_stdoutBuffer.clear();
-    for (QNetworkAccessManager *manager : {&m_network, &m_dacpNetwork}) {
-        for (QNetworkReply *reply : manager->findChildren<QNetworkReply *>()) {
-            // An old control failure must not trigger a fallback on a new receiver.
-            disconnect(reply, nullptr, this, nullptr);
-            reply->abort();
-            reply->deleteLater();
-        }
+    // Stop the reader before removing its FIFO and queued metadata.
+    delete std::exchange(m_metadataReader, nullptr);
+    m_sessionDir.reset();
+    m_stdoutBuffer = {};
+    m_stderrBuffer = {};
+    for (QNetworkReply *reply : m_dacpNetwork.findChildren<QNetworkReply *>()) {
+        // An old control failure must not trigger a fallback on a new receiver.
+        disconnect(reply, nullptr, this, nullptr);
+        reply->abort();
+        reply->deleteLater();
     }
     m_authToken.clear();
-    m_lastArtHash.clear();
+    m_currentDeviceId.clear();
     for (QVariant &entry : m_devices) {
         QVariantMap device = entry.toMap();
         device[QStringLiteral("connected")] = false;
@@ -591,19 +740,44 @@ void AppController::resetSession()
     }
     if (!m_devices.isEmpty())
         emit devicesChanged();
+    m_socket.clear();
+    m_clientIp.clear(); m_dacpPort = 0; m_activeRemote.clear();
+    clearPlayback();
+}
+
+void AppController::clearUploadedArt()
+{
+    m_pendingArt.clear();
+    m_remoteAlbumArt.clear();
+    if (auto reply = std::exchange(m_artReply, nullptr))
+        reply->abort();
+}
+
+void AppController::clearAlbumArt()
+{
+    clearUploadedArt();
+    m_lastArtHash.clear();
+    m_albumArt.clear();
     const QColor highlight = QGuiApplication::palette().highlight().color();
     if (highlight != m_accentColor) {
         m_accentColor = highlight;
         emit accentColorChanged();
     }
-    m_title.clear(); m_artist.clear(); m_album.clear(); m_genre.clear(); m_albumArt.clear();
-    m_remoteAlbumArt.clear();
-    setCurrentDeviceId({});
-    m_progressSeconds = 0; m_lengthSeconds = 0; m_socket.clear();
-    m_clientIp.clear(); m_dacpPort = 0; m_activeRemote.clear();
-    m_playing = true;
-    m_progressStatusTimer.stop();
     emit nowPlayingChanged();
+}
+
+void AppController::clearPlayback()
+{
+    // The receiver process can serve many streams. Late control replies and
+    // the old inactivity timer must not change the next stream's state.
+    ++m_receiverSession;
+    m_requestedPlaying.reset();
+    m_progressStatusTimer.stop();
+    m_title.clear(); m_artist.clear(); m_album.clear(); m_genre.clear();
+    m_progressSeconds = 0; m_lengthSeconds = 0;
+    // An empty title means stopped. The next title can arrive without a start event.
+    m_playing = true;
+    clearAlbumArt();
     emit progressChanged();
 }
 
@@ -649,7 +823,7 @@ QString AppController::lengthText() const { return formatTime(m_lengthSeconds); 
 
 void AppController::playbackControl(const QString &control)
 {
-    if (!running())
+    if (!running() || m_title.isEmpty())
         return;
     const QString method = control == QStringLiteral("previous") ? QStringLiteral("Previous")
                            : control == QStringLiteral("next") ? QStringLiteral("Next")
@@ -743,7 +917,7 @@ void AppController::sendDacpControl(const PlaybackRequest &request)
         return;
     }
 
-    QFile credentials(configPath(QStringLiteral("uxplay.dacp")));
+    QFile credentials(m_sessionDir->filePath(QStringLiteral("uxplay.dacp")));
     if (!credentials.open(QIODevice::ReadOnly)) {
         sendDbusControl(request);
         return;
@@ -864,7 +1038,7 @@ QString AppController::appSecret() const
 
 void AppController::uploadAlbumArt(const QByteArray &data)
 {
-    if (m_currentDeviceId.isEmpty())
+    if (!m_options.artworkUploads || m_currentDeviceId.isEmpty())
         return;
 
     // The CDN stores one file per device. Serialize writes to that file and
@@ -894,7 +1068,7 @@ void AppController::uploadAlbumArt(const QByteArray &data)
         request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("image/png"));
     }
 
-    QNetworkReply *reply = m_network.post(request, authenticate ? QByteArray{} : data);
+    QNetworkReply *reply = m_artNetwork->post(request, authenticate ? QByteArray{} : data);
     m_artReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, authenticate, hash = m_lastArtHash] {
         reply->deleteLater();

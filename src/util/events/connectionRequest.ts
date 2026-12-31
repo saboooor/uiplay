@@ -1,26 +1,24 @@
-import { cache } from '../listen';
-import { UiPlayStoreType } from '../types';
+import { detachDevice, setSender } from '../session';
+import type { UiPlayStoreType } from '../types';
 
 export const regex = /connection request from (.*) with deviceID = (.*)/;
 export function execute(match: RegExpMatchArray, UiPlayStore: UiPlayStoreType) {
   const DeviceName = match[1];
-  cache.DeviceID = match[2];
+  const DeviceID = match[2].trim();
+  if (!DeviceID) return;
+  setSender(UiPlayStore, DeviceID);
 
-  if (UiPlayStore.Devices.some((d) => d.DeviceID === cache.DeviceID)) {
-    // If device already exists, update its name
-    const device = UiPlayStore.Devices.find(
-      (d) => d.DeviceID === cache.DeviceID
-    );
-    if (device) {
-      device.Socket = UiPlayStore.Socket;
-      device.DeviceName = DeviceName;
-    }
+  const { Socket, Devices } = UiPlayStore;
+  if (Socket) {
+    const previous = Devices.find((d) => d.Socket === Socket);
+    if (previous && previous.DeviceID !== DeviceID) detachDevice(previous);
+  }
+
+  const device = Devices.find((d) => d.DeviceID === DeviceID);
+  if (device) {
+    if (Socket) device.Socket = Socket;
+    device.DeviceName = DeviceName;
   } else {
-    // If device does not exist, add it
-    UiPlayStore.Devices.push({
-      Socket: UiPlayStore.Socket,
-      DeviceName,
-      DeviceID: cache.DeviceID,
-    });
+    Devices.push({ Socket, DeviceName, DeviceID });
   }
 }

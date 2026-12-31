@@ -17,7 +17,10 @@ ln -s "$(command -v stdbuf)" "$work/bin/stdbuf"
 cat > "$work/bin/uxplay" <<'RECEIVER'
 #!/bin/sh
 echo $$ > "$HOME/pid"
-printf 'dacp-id=fixture\nactive-remote=test\n' > "$HOME/uiplay/uxplay.dacp"
+while [ "$#" -gt 1 ] && [ "$1" != "-dacp" ]; do shift; done
+[ "$1" = "-dacp" ] || exit 1
+printf '%s\n' "$2" > "$HOME/credentials-path"
+printf 'dacp-id=fixture\nactive-remote=test\n' > "$2"
 echo 'Title: Test track'
 echo 'audio progress (min:sec): 0:27; remaining: 0:33; track length 1:00'
 exec /bin/sleep 30
@@ -40,11 +43,13 @@ expect_property() {
 }
 expect_property PlaybackStatus 's "Playing"'
 expect_property Position 'x 27000000'
-test -s "$work/uiplay/uxplay.dacp"
+credentials=$(cat "$work/credentials-path")
+test -s "$credentials"
 kill "$(cat "$work/pid")"
 rm "$work/pid"
 expect_property PlaybackStatus 's "Stopped"'
 expect_property Position 'x 0'
 expect_property CanPlay 'b false'
-test ! -e "$work/uiplay/uxplay.dacp"
+test ! -e "$credentials"
+test ! -d "$(dirname "$credentials")"
 TEST

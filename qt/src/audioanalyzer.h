@@ -13,13 +13,15 @@ class AudioAnalyzer final : public QObject
 public:
     explicit AudioAnalyzer(QObject *parent = nullptr);
     ~AudioAnalyzer() override;
-    void start();
+    void setActive(bool active);
     QVariantList levels() const { return m_levels; }
 
 signals:
     void levelsChanged();
 
 private:
+    void startCapture();
+    void captureFinished();
     void consumeAudio();
     static QPair<QVariantList, QVariantList> analyze(const QByteArray &pcm,
                                                        const QVariantList &previous,
@@ -27,6 +29,8 @@ private:
     void setSilent();
 
     QProcess m_capture;
+    bool m_active = false;
+    bool m_stopping = false;
     QByteArray m_buffer;
     QVariantList m_levels;
     QVariantList m_bandPeaks;

@@ -2,11 +2,6 @@ import { Event } from '@tauri-apps/api/event';
 import type { UiPlayStoreType } from './types';
 import regexes from './events/index';
 
-export const cache = {
-  DeviceID: '',
-  lastArt: null as Uint8Array | null,
-};
-
 export const listenToUxPlayOutput = (
   event: Event<string>,
   UiPlayStore: UiPlayStoreType
