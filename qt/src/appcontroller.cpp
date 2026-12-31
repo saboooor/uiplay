@@ -41,9 +41,11 @@ AppController::AppController(QObject *parent) : QObject(parent)
     m_accentColor = QGuiApplication::palette().highlight().color();
     m_dacpNetwork.setProxy(QNetworkProxy::NoProxy);
     QDir().mkpath(configPath());
+    bool share = true;
     QFile settings(configPath(QStringLiteral("settings.json")));
     if (settings.open(QIODevice::ReadOnly)) {
         const QJsonObject object = QJsonDocument::fromJson(settings.readAll()).object();
+        share = object.value(QStringLiteral("SharingEnabled")).toBool(true);
         const QString name = object.value(QStringLiteral("Name")).toString().trimmed();
         const QString provider = object.value(QStringLiteral("Provider")).toString();
         if (!name.isEmpty())
@@ -59,7 +61,8 @@ AppController::AppController(QObject *parent) : QObject(parent)
     m_progressStatusTimer.setSingleShot(true);
     connect(&m_progressStatusTimer, &QTimer::timeout, this, [this] { setPlaying(false); });
     m_mpris = new MprisService(this, this);
-    m_discord = new DiscordRpc(this, this);
+    if (share)
+        m_discord = new DiscordRpc(this, this);
     m_audioAnalyzer = new AudioAnalyzer(this);
     connect(m_audioAnalyzer, &AudioAnalyzer::levelsChanged,
             this, &AppController::visualizerLevelsChanged);
@@ -104,6 +107,11 @@ void AppController::saveSettings()
 
 QString AppController::writeSettings(const QString &name, const QString &provider)
 {
+    return writeSettings(name, provider, sharingEnabled());
+}
+
+QString AppController::writeSettings(const QString &name, const QString &provider, bool share)
+{
     QString error;
     if (name.isEmpty()) {
         error = tr("Enter an AirPlay receiver name.");
@@ -112,7 +120,8 @@ QString AppController::writeSettings(const QString &name, const QString &provide
     } else {
         QSaveFile file(configPath(QStringLiteral("settings.json")));
         const QByteArray data = QJsonDocument(QJsonObject{{QStringLiteral("Name"), name},
-                                                          {QStringLiteral("Provider"), provider}}).toJson();
+                                                          {QStringLiteral("Provider"), provider},
+                                                          {QStringLiteral("SharingEnabled"), share}}).toJson();
         if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
             error = tr("Failed to save settings: %1").arg(file.errorString());
     }
@@ -123,10 +132,28 @@ QString AppController::writeSettings(const QString &name, const QString &provide
 
 QString AppController::applySettings(const QString &name, const QString &provider)
 {
+    return applySettings(name, provider, sharingEnabled());
+}
+
+QString AppController::applySettings(const QString &name, const QString &provider, bool share)
+{
     const QString trimmedName = name.trimmed();
-    const QString error = writeSettings(trimmedName, provider);
+    const QString error = writeSettings(trimmedName, provider, share);
     if (!error.isEmpty())
         return error;
+    if (share != sharingEnabled()) {
+        if (share) {
+            m_discord = new DiscordRpc(this, this);
+        } else {
+            delete std::exchange(m_discord, nullptr);
+            cancelArtUpload();
+            if (!m_remoteAlbumArt.isEmpty()) {
+                m_remoteAlbumArt.clear();
+                emit nowPlayingChanged();
+            }
+        }
+        emit settingsChanged();
+    }
     setReceiverName(trimmedName);
     setProvider(provider);
     stopReceiver();
@@ -458,11 +485,8 @@ void AppController::setCurrentDeviceId(const QString &id)
         return;
     const bool clearArt = !m_currentDeviceId.isEmpty() && !m_albumArt.isEmpty();
     m_currentDeviceId = id;
-    m_authToken.clear();
     m_lastArtHash.clear();
-    m_pendingArt.clear();
-    if (auto reply = std::exchange(m_artReply, nullptr))
-        reply->abort();
+    cancelArtUpload();
     if (clearArt) {
         m_albumArt.clear();
         m_remoteAlbumArt.clear();
@@ -862,9 +886,17 @@ QString AppController::appSecret() const
     return {};
 }
 
+void AppController::cancelArtUpload()
+{
+    m_authToken.clear();
+    m_pendingArt.clear();
+    if (auto reply = std::exchange(m_artReply, nullptr))
+        reply->abort();
+}
+
 void AppController::uploadAlbumArt(const QByteArray &data)
 {
-    if (m_currentDeviceId.isEmpty())
+    if (!sharingEnabled() || m_currentDeviceId.isEmpty())
         return;
 
     // The CDN stores one file per device. Serialize writes to that file and

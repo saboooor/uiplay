@@ -21,6 +21,12 @@ On KDE Plasma, UiPlay selects KDE's Qt Quick Controls desktop style when it is
 installed; elsewhere it follows the active Qt platform style. Settings and the
 receiver terminal are native modal dialogs rather than application pages.
 
+To keep listening activity and artwork local, uncheck **Share listening
+activity on Discord and upload cover art** in Settings, then save. This
+disconnects Discord and stops cover uploads. The receiver, local artwork
+and MPRIS remain available. Sharing defaults to on for compatibility.
+Disabling it does not remove previously uploaded covers.
+
 For development builds, album-art CDN uploads read `APP_SECRET` from
 `qt/.env`. Packaged builds should provide the same value through the
 `UIPLAY_APP_SECRET` environment variable. The secret is never written to the

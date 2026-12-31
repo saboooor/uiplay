@@ -43,6 +43,14 @@ DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
     QTimer::singleShot(0, this, &DiscordRpc::connectDiscord);
 }
 
+DiscordRpc::~DiscordRpc()
+{
+    if (m_ready && !m_lastActivity.isNull()) {
+        sendActivity(QJsonValue::Null);
+        m_socket.flush();
+    }
+}
+
 void DiscordRpc::connectDiscord()
 {
     if (!m_ready && m_socket.state() == QLocalSocket::ConnectedState)
@@ -149,7 +157,11 @@ void DiscordRpc::updateActivity()
 {
     if (!m_ready || m_socket.state() != QLocalSocket::ConnectedState)
         return;
-    const QJsonValue current = activity();
+    sendActivity(activity());
+}
+
+void DiscordRpc::sendActivity(const QJsonValue &current)
+{
     if (current == m_lastActivity)
         return;
     m_lastActivity = current;

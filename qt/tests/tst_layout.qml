@@ -6,8 +6,33 @@ TestCase {
     name: "PlayerLayout"
     when: windowShown
 
+    function test_sharingPreference() {
+        const dialog = findChild(player, "receiverSettings")
+        const share = findChild(dialog.contentItem, "shareActivity")
+        dialog.open()
+        tryCompare(dialog, "opened", true)
+        verify(share.checked)
+        mouseClick(share)
+        dialog.close()
+        tryCompare(dialog, "visible", false)
+        verify(appController.sharingEnabled)
+        dialog.open()
+        tryCompare(dialog, "opened", true)
+        verify(share.checked)
+        mouseClick(share)
+        mouseClick(findChild(dialog.footer, "saveSettings"))
+        tryCompare(dialog, "visible", false)
+        verify(!appController.sharingEnabled)
+        appController.sharingEnabled = true
+    }
+
     QtObject {
         id: appController
+        property bool sharingEnabled: true
+        function applySettings(name, provider, share) {
+            sharingEnabled = share
+            return ""
+        }
         property string title: ""
         property var devices: []
         readonly property string artist: "Artist"
