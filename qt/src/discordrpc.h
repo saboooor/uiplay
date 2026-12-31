@@ -27,4 +27,5 @@ private:
     QTimer m_activityTimer;
     QJsonValue m_lastActivity;
     int m_endpoint = 0;
+    int m_failedAttempts = 0;
 };

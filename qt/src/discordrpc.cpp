@@ -32,12 +32,19 @@ DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
         m_reconnect.start();
     });
     connect(&m_socket, &QLocalSocket::disconnected, &m_reconnect, qOverload<>(&QTimer::start));
+    // A missing socket can emit errorOccurred while still Connecting. Wait
+    // for Qt to finish closing it before trying the next Discord endpoint.
     connect(&m_socket, &QLocalSocket::errorOccurred, this, [this] {
-        if (m_socket.state() == QLocalSocket::UnconnectedState && ++m_endpoint < 10)
-            connectDiscord();
-        else
-            m_reconnect.start();
-    });
+        if (!m_ready && m_socket.state() == QLocalSocket::UnconnectedState) {
+            ++m_endpoint;
+            if (++m_failedAttempts < 10) {
+                connectDiscord();
+                return;
+            }
+        }
+        m_failedAttempts = 0;
+        m_reconnect.start();
+    }, Qt::QueuedConnection);
     connect(controller, &AppController::nowPlayingChanged, this, &DiscordRpc::scheduleActivity);
     connect(controller, &AppController::progressChanged, this, &DiscordRpc::scheduleActivity);
     QTimer::singleShot(0, this, &DiscordRpc::connectDiscord);
@@ -45,8 +52,13 @@ DiscordRpc::DiscordRpc(AppController *controller, QObject *parent)
 
 void DiscordRpc::connectDiscord()
 {
-    if (!m_ready && m_socket.state() == QLocalSocket::ConnectedState)
+    if (!m_ready && m_socket.state() == QLocalSocket::ConnectedState) {
+        // A socket that accepts but never replies should be the last
+        // candidate on the next scan, even if it was the only one.
+        ++m_endpoint;
+        m_failedAttempts = 0;
         m_socket.abort();
+    }
     if (m_socket.state() != QLocalSocket::UnconnectedState)
         return;
     if (m_endpoint >= 10)
@@ -68,6 +80,10 @@ void DiscordRpc::readFrames()
         const quint32 opcode = qFromLittleEndian<quint32>(header);
         const quint32 length = qFromLittleEndian<quint32>(header + 4);
         if (length > maxPayload || opcode == 2) { // CLOSE or invalid frame
+            if (!m_ready) {
+                ++m_endpoint;
+                m_failedAttempts = 0;
+            }
             m_socket.abort();
             return;
         }
@@ -84,6 +100,7 @@ void DiscordRpc::readFrames()
             const auto event = QJsonDocument::fromJson(m_socket.read(length)).object();
             if (event.value(QStringLiteral("evt")) == QStringLiteral("READY")) {
                 m_ready = true;
+                m_failedAttempts = 0;
                 m_reconnect.stop();
                 updateActivity();
             }
