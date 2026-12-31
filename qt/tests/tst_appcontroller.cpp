@@ -340,6 +340,77 @@ private slots:
         QCOMPARE(seeks.size(), 1);
     }
 
+    void uxplayDisconnect_data()
+    {
+        QTest::addColumn<QByteArray>("events");
+        QTest::addColumn<bool>("forget");
+        QTest::addColumn<bool>("replaced");
+        QTest::newRow("late metadata") << QByteArray(
+            "Connection closed for socket 1\n"
+            "Title: Late\nArtist: Previous artist\nPlayback paused\n"
+            "audio progress (min:sec): 0:12; remaining: 0:48; track length 1:00\n"
+            "Accepted AirPlay client on socket 2\nTitle: Still late\n") << false << false;
+        QTest::newRow("unrelated socket") << QByteArray(
+            "Accepted AirPlay client on socket 9\nConnection closed for socket 9\n"
+            "connection request from Renamed with deviceID = first\n"
+            "Connection closed for socket 1\n") << false << false;
+        QTest::newRow("forgotten device") << QByteArray(
+            "Connection closed for socket 1\n") << true << false;
+        QTest::newRow("reused socket") << QByteArray(
+            "Accepted AirPlay client on socket 1\n"
+            "connection request from Replacement with deviceID = second\n"
+            "Client identified as User-Agent: New\nTitle: Replacement\n") << false << true;
+    }
+
+    void uxplayDisconnect()
+    {
+        QFETCH(QByteArray, events);
+        QFETCH(bool, forget);
+        QFETCH(bool, replaced);
+        QFile::remove(home.filePath("go"));
+        QFile::remove(home.filePath("reconnect"));
+        QVERIFY(writeFile(settings, R"({"Provider":"uxplay","VisualizerEnabled":false,
+                                       "DiscordEnabled":false,"ArtworkUploadsEnabled":false})"));
+        QVERIFY(writeFile(home.filePath("events"), events));
+        QVERIFY(script("stdbuf", "shift\nexec \"$@\"\n"));
+        QVERIFY(script("uxplay", R"(
+            printf 'Accepted AirPlay client on socket 1\n'
+            printf 'connection request from First with deviceID = first\nTitle: Early\n'
+            while [ ! -e "$HOME/go" ]; do /bin/sleep 0.01; done
+            /bin/cat "$HOME/events"
+            printf 'events processed\n'
+            while [ ! -e "$HOME/reconnect" ]; do /bin/sleep 0.01; done
+            printf 'Accepted AirPlay client on socket 3\n'
+            printf 'connection request from Next with deviceID = next\nTitle: New stream\n'
+            exec /bin/sleep 30
+        )"));
+        AppController app;
+        app.startReceiver();
+        QTRY_COMPARE(app.title(), "Early");
+        if (forget)
+            app.forgetDevice("first");
+        QVERIFY(writeFile(home.filePath("go"), "go"));
+        QTRY_VERIFY(app.logs().contains("events processed"));
+        QCOMPARE(app.devices().size(), forget ? 0 : replaced ? 2 : 1);
+        if (!forget) {
+            const auto first = app.devices().first().toMap();
+            QVERIFY(!first.contains("socket"));
+            QVERIFY(!first.value("connected").toBool());
+        }
+        if (replaced) {
+            QCOMPARE(app.title(), "Replacement");
+            QVERIFY(app.devices().last().toMap().value("connected").toBool());
+        } else {
+            QVERIFY(app.title().isEmpty());
+            QVERIFY(app.artist().isEmpty());
+            QCOMPARE(app.progressSeconds(), 0);
+        }
+        QVERIFY(writeFile(home.filePath("reconnect"), "go"));
+        QTRY_COMPARE(app.title(), "New stream");
+        QVERIFY(app.artist().isEmpty());
+        QVERIFY(app.playing());
+    }
+
     void shairportDeviceBeforePlayback()
     {
         QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,

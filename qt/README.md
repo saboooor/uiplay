@@ -41,6 +41,11 @@ artwork and device ID even if it never supplied a device name. The next
 sender can start playback before its ID arrives. Artwork uploads wait for
 a cover image accompanied by a sender ID.
 
+With UxPlay, a probe from another device leaves the current stream playing.
+Closing the active connection returns UiPlay to idle, even if you removed
+the device from the list. A new connection request lets the next stream
+start without inheriting delayed updates from the previous one.
+
 Open **Show devices and settings → Settings**. The three switches are
 independent and default to the existing behavior when no value is saved.
 

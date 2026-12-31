@@ -445,7 +445,40 @@ void AppController::parseReceiverLine(const QString &line)
         return true;
     };
 
+    // A new socket may be a probe. Only a connection request binds it to a
+    // sender, and the device list can be edited independently of that binding.
     QRegularExpressionMatch match;
+    if ((match = capture("^Accepted .* client on socket (.+)$")).hasMatch()) {
+        m_pendingSocket = match.captured(1);
+        return;
+    }
+    if ((match = capture("^Connection closed for socket (.+)$")).hasMatch()) {
+        const QString socket = match.captured(1);
+        if (socket == m_pendingSocket)
+            m_pendingSocket.clear();
+        if (socket == m_senderSocket) {
+            m_uxplayDisconnected = true;
+            clearSender();
+        }
+        detachSocket(socket);
+        return;
+    }
+    if ((match = capture("^connection request from (.*) with deviceID = (.+)$")).hasMatch()) {
+        m_uxplayDisconnected = false;
+        setCurrentDeviceId(match.captured(2));
+        if (!m_pendingSocket.isEmpty()) {
+            if (m_senderSocket != m_pendingSocket)
+                detachSocket(m_pendingSocket);
+            m_senderSocket = std::exchange(m_pendingSocket, {});
+        }
+        updateDevice(m_currentDeviceId, match.captured(1));
+        return;
+    }
+    // Before the first connection, metadata may arrive early. After an
+    // explicit disconnect, delayed updates belong to the retired stream.
+    if (m_uxplayDisconnected)
+        return;
+
     QString title;
     if (readField(QStringLiteral("Title:"), title)) {
         if (title == m_title)
@@ -490,11 +523,6 @@ void AppController::parseReceiverLine(const QString &line)
         setPlaying(false);
     } else if (line == QStringLiteral("Playback ended")) {
         clearPlayback();
-    } else if ((match = capture("connection request from (.*) with deviceID = (.*)")).hasMatch()) {
-        setCurrentDeviceId(match.captured(2));
-        updateDevice(m_currentDeviceId, match.captured(1));
-    } else if ((match = capture("Accepted (.*) client on socket (.*)")).hasMatch()) {
-        m_socket = match.captured(2);
     } else if ((match = capture("Client identified as User-Agent: (.*)")).hasMatch()) {
         for (QVariant &entry : m_devices) {
             QVariantMap device = entry.toMap();
@@ -513,21 +541,6 @@ void AppController::parseReceiverLine(const QString &line)
                 entry = device;
             }
         }
-        emit devicesChanged();
-    } else if ((match = capture("Connection closed for socket (.*)")).hasMatch()) {
-        bool current = false;
-        for (QVariant &entry : m_devices) {
-            QVariantMap device = entry.toMap();
-            if (device.value(QStringLiteral("socket")).toString() == match.captured(1)) {
-                if (device.value(QStringLiteral("deviceId")).toString() == m_currentDeviceId)
-                    current = true;
-                markDisconnected(entry);
-            }
-        }
-        if (current)
-            clearSender();
-        if (m_socket == match.captured(1))
-            m_socket.clear();
         emit devicesChanged();
     } else if (line.contains(QStringLiteral("coverart size"))) {
         if (capture("coverart size\\s+0+\\b").hasMatch()) {
@@ -613,6 +626,17 @@ void AppController::setCurrentDeviceId(const QString &id)
     m_currentDeviceId = id;
 }
 
+void AppController::detachSocket(const QString &socket)
+{
+    for (QVariant &entry : m_devices) {
+        if (entry.toMap().value(QStringLiteral("socket")).toString() == socket) {
+            markDisconnected(entry);
+            emit devicesChanged();
+            break;
+        }
+    }
+}
+
 void AppController::disconnectShairportSender()
 {
     // Shairport reports one active sender. Its name and ID are optional and
@@ -635,14 +659,18 @@ void AppController::updateDevice(const QString &id, const QString &name)
         QVariantMap device = entry.toMap();
         if (device.value(QStringLiteral("deviceId")).toString() == id) {
             device[QStringLiteral("name")] = name;
-            device[QStringLiteral("socket")] = m_socket;
+            if (!m_senderSocket.isEmpty())
+                device[QStringLiteral("socket")] = m_senderSocket;
             entry = device;
             emit devicesChanged();
             return;
         }
     }
-    m_devices.append(QVariantMap{{QStringLiteral("deviceId"), id}, {QStringLiteral("name"), name},
-                                 {QStringLiteral("socket"), m_socket}, {QStringLiteral("connected"), false}});
+    QVariantMap device{{QStringLiteral("deviceId"), id}, {QStringLiteral("name"), name},
+                       {QStringLiteral("connected"), false}};
+    if (!m_senderSocket.isEmpty())
+        device[QStringLiteral("socket")] = m_senderSocket;
+    m_devices.append(device);
     emit devicesChanged();
 }
 
@@ -751,7 +779,8 @@ void AppController::resetSession()
         markDisconnected(entry);
     if (!m_devices.isEmpty())
         emit devicesChanged();
-    m_socket.clear();
+    m_pendingSocket.clear();
+    m_uxplayDisconnected = false;
     clearSender();
 }
 
@@ -765,6 +794,7 @@ void AppController::clearSender()
     }
     m_authToken.clear();
     m_currentDeviceId.clear();
+    m_senderSocket.clear();
     m_clientIp.clear();
     m_dacpPort = 0;
     m_activeRemote.clear();

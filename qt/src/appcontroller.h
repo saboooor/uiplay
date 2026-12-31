@@ -105,6 +105,7 @@ private:
     void appendLog(const QString &line);
     void parseReceiverLine(const QString &line);
     void setCurrentDeviceId(const QString &id);
+    void detachSocket(const QString &socket);
     void clearSender();
     void disconnectShairportSender();
     void updateDevice(const QString &id, const QString &name);
@@ -170,7 +171,9 @@ private:
     int m_lengthSeconds = 0;
     QVariantList m_devices;
     QString m_logs;
-    QString m_socket;
+    QString m_pendingSocket;
+    QString m_senderSocket;
+    bool m_uxplayDisconnected = false;
     QString m_currentDeviceId;
     QString m_clientIp;
     quint16 m_dacpPort = 0;
