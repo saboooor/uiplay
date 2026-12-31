@@ -26,6 +26,13 @@ For development builds, album-art CDN uploads read `APP_SECRET` from
 `UIPLAY_APP_SECRET` environment variable. The secret is never written to the
 Qt settings file or application logs.
 
+## Keyboard shortcuts
+
+In the player window, press Space to play or pause a track and Ctrl+Left
+or Ctrl+Right to skip to the previous or next track. Use Ctrl+, to open
+Settings and Ctrl+Shift+T for the receiver terminal. Shortcuts are inactive
+while a dialog is open.
+
 ## Native integrations
 
 - MPRIS metadata, progress, playback state, and controls.

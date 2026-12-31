@@ -10,6 +10,8 @@ TestCase {
         id: appController
         property string title: ""
         property var devices: []
+        property string lastControl: ""
+        function playbackControl(command) { lastControl = command }
         readonly property string artist: "Artist"
         readonly property string album: "Album"
         readonly property string genre: ""
@@ -40,6 +42,33 @@ TestCase {
             { tag: "portrait", width: 720, height: 780, playing: true, devices: 1 },
             { tag: "many devices", width: 900, height: 650, playing: true, devices: 12 }
         ]
+    }
+
+    function test_keyboardPlayback() {
+        player.requestActivate()
+        tryCompare(player, "active", true)
+        appController.lastControl = ""
+        appController.title = ""
+        keyClick(Qt.Key_Space)
+        compare(appController.lastControl, "")
+        appController.title = "Track"
+        keyClick(Qt.Key_Space)
+        compare(appController.lastControl, "playpause")
+        keyClick(Qt.Key_Left, Qt.ControlModifier)
+        compare(appController.lastControl, "previous")
+        keyClick(Qt.Key_Right, Qt.ControlModifier)
+        compare(appController.lastControl, "next")
+
+        keyClick(Qt.Key_Comma, Qt.ControlModifier)
+        tryCompare(player, "shortcutsEnabled", false)
+        keyClick(Qt.Key_Left, Qt.ControlModifier)
+        compare(appController.lastControl, "next")
+        keyClick(Qt.Key_Escape)
+        tryCompare(player, "shortcutsEnabled", true)
+        appController.lastControl = ""
+        findChild(player, "nextTrack").forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        compare(appController.lastControl, "next")
     }
 
     function test_panel(data) {
