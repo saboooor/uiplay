@@ -31,6 +31,11 @@ Qt settings file or application logs.
 
 ## Playback and sharing
 
+Between Shairport progress reports, the player and MPRIS advance from the
+last reported position. Pausing freezes the clock. A new position corrects
+it immediately, and a new track starts with a fresh clock. UxPlay still uses
+its own progress reports to detect when playback has paused.
+
 Open **Show devices and settings → Settings**. The three switches are
 independent and default to the existing behavior when no value is saved.
 

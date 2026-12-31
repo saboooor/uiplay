@@ -76,6 +76,9 @@ AppController::AppController(QObject *parent, QNetworkAccessManager *artNetwork)
     m_progressStatusTimer.setInterval(5000);
     m_progressStatusTimer.setSingleShot(true);
     connect(&m_progressStatusTimer, &QTimer::timeout, this, [this] { setPlaying(false); });
+    m_shairportTick.setSingleShot(true);
+    m_shairportTick.setTimerType(Qt::PreciseTimer);
+    connect(&m_shairportTick, &QTimer::timeout, this, [this] { syncShairportClock(m_playing); });
     m_mpris = new MprisService(this, this);
     if (m_options.discord)
         m_discord = new DiscordRpc(this, this);
@@ -440,11 +443,8 @@ void AppController::parseReceiverLine(const QString &line)
         // Progress can arrive before the first title. Only retire a clock that
         // belonged to a named track, and keep the receiver's play/pause state.
         const bool replacing = !m_title.isEmpty();
-        if (replacing) {
-            m_progressStatusTimer.stop();
-            m_progressSeconds = 0;
-            m_lengthSeconds = 0;
-        }
+        if (replacing)
+            resetProgress();
         m_title = std::move(title);
         if (!m_title.isEmpty())
             ++m_trackSerial;
@@ -452,6 +452,8 @@ void AppController::parseReceiverLine(const QString &line)
         emit nowPlayingChanged();
         if (replacing)
             emit progressChanged();
+        else
+            syncShairportClock(m_playing);
     } else if (readField(QStringLiteral("Artist:"), m_artist)
                || readField(QStringLiteral("Album:"), m_album)
                || readField(QStringLiteral("Genre:"), m_genre))
@@ -583,7 +585,9 @@ void AppController::handleMetadata(const QString &kind, const QString &code, con
         appendLog(QStringLiteral("audio progress (min:sec): %1; remaining: %2; track length %3")
                       .arg(formatTime(position / 44100), formatTime((length - position) / 44100),
                            formatTime(length / 44100)));
+        m_shairportClock = ShairportClock{qint64(position) * 1000 / 44100, {}};
         setProgress(position / 44100, length / 44100);
+        syncShairportClock(m_playing);
         return;
     }
     if (!line.isEmpty()) {
@@ -772,9 +776,8 @@ void AppController::clearPlayback()
     // the old inactivity timer must not change the next stream's state.
     ++m_receiverSession;
     m_requestedPlaying.reset();
-    m_progressStatusTimer.stop();
+    resetProgress();
     m_title.clear(); m_artist.clear(); m_album.clear(); m_genre.clear();
-    m_progressSeconds = 0; m_lengthSeconds = 0;
     // An empty title means stopped. The next title can arrive without a start event.
     m_playing = true;
     clearAlbumArt();
@@ -786,8 +789,41 @@ void AppController::setPlaying(bool playing)
     m_progressStatusTimer.stop();
     if (m_playing == playing)
         return;
+    syncShairportClock(playing);
     m_playing = playing;
     emit nowPlayingChanged();
+}
+
+void AppController::resetProgress()
+{
+    m_progressStatusTimer.stop();
+    m_shairportTick.stop();
+    m_shairportClock.reset();
+    m_progressSeconds = 0;
+    m_lengthSeconds = 0;
+}
+
+void AppController::syncShairportClock(bool playing)
+{
+    if (!m_shairportClock)
+        return;
+
+    // The receiver supplies an RTP timestamp, not necessarily a tick each
+    // second. Measure from that anchor so a late UI callback never adds drift.
+    auto &clock = *m_shairportClock;
+    const qint64 end = qint64(m_lengthSeconds) * 1000;
+    const qint64 elapsed = clock.timer.isValid() ? clock.timer.elapsed() : 0;
+    const qint64 position = qMin(end, clock.positionMs + elapsed);
+    if (playing && !m_title.isEmpty() && position < end) {
+        if (!clock.timer.isValid())
+            clock.timer.start();
+        m_shairportTick.start(int(1000 - position % 1000));
+    } else {
+        m_shairportTick.stop();
+        clock.positionMs = position;
+        clock.timer.invalidate();
+    }
+    setProgress(int(position / 1000), m_lengthSeconds);
 }
 
 void AppController::setProgress(int position, int length)

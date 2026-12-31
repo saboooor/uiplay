@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QPointer>
@@ -140,6 +141,8 @@ private:
     QString configPath(const QString &file = {}) const;
     void setPlaying(bool playing);
     void setProgress(int position, int length);
+    void resetProgress();
+    void syncShairportClock(bool playing);
     static int parseTime(const QString &value);
     static QString formatTime(int seconds);
 
@@ -155,6 +158,12 @@ private:
     QString m_album;
     QString m_genre;
     QString m_albumArt;
+    struct ShairportClock {
+        qint64 positionMs;
+        QElapsedTimer timer;
+    };
+    std::optional<ShairportClock> m_shairportClock;
+    QTimer m_shairportTick;
     int m_progressSeconds = 0;
     int m_lengthSeconds = 0;
     QVariantList m_devices;

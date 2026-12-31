@@ -210,6 +210,8 @@ item ssnc PICT "$cover"
 item ssnc prsm
 expect PlaybackStatus 's "Playing"'
 expect_capture on
+# No further progress packets arrive. MPRIS must advance from the paused position.
+expect Position 'x 6000000'
 [[ $(stat -c %i "$art") == "$original" ]]
 item ssnc PICT
 item core minm 'Without artwork'

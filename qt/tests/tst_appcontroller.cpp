@@ -105,6 +105,16 @@ class AppControllerTest final : public QObject
                                           Q_ARG(QString, code), Q_ARG(QByteArray, data)));
     }
 
+    // Exercise the exported properties and signals without a live session bus.
+    static QDBusAbstractAdaptor *mprisPlayer(AppController &app)
+    {
+        for (auto *adaptor : app.findChildren<QDBusAbstractAdaptor *>()) {
+            if (adaptor->metaObject()->indexOfProperty("PlaybackStatus") >= 0)
+                return adaptor;
+        }
+        return nullptr;
+    }
+
     static void readFrame(QLocalSocket *socket, quint32 opcode, QJsonObject &frame)
     {
         QTRY_VERIFY(socket->bytesAvailable() >= 8);
@@ -234,12 +244,7 @@ private slots:
         QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,
                                        "ArtworkUploadsEnabled":false})"));
         AppController app;
-        // Exercise the exported properties and signal without connecting to a session bus.
-        QDBusAbstractAdaptor *player = nullptr;
-        for (auto *adaptor : app.findChildren<QDBusAbstractAdaptor *>()) {
-            if (adaptor->metaObject()->indexOfProperty("PlaybackStatus") >= 0)
-                player = adaptor;
-        }
+        auto *player = mprisPlayer(app);
         QVERIFY(player);
         QSignalSpy seeks(player, SIGNAL(Seeked(qlonglong)));
         QVERIFY(seeks.isValid());
@@ -281,6 +286,48 @@ private slots:
         metadata(app, "pbeg", {});
         metadata(app, "minm", "Second", "core");
         QVERIFY(!trackId().isEmpty() && trackId() != second);
+        QCOMPARE(seeks.size(), 1);
+    }
+
+    void sparseShairportProgress()
+    {
+        QVERIFY(writeFile(settings, R"({"VisualizerEnabled":false,"DiscordEnabled":false,
+                                       "ArtworkUploadsEnabled":false})"));
+        AppController app;
+        auto *player = mprisPlayer(app);
+        QVERIFY(player);
+        QSignalSpy seeks(player, SIGNAL(Seeked(qlonglong)));
+        QVERIFY(seeks.isValid());
+
+        // The sender reports 1.75 seconds, then stays silent. Both the UI and
+        // MPRIS should keep advancing, even though the first clock preceded the title.
+        metadata(app, "prgr", "0/77175/176400");
+        metadata(app, "minm", "First", "core");
+        QCOMPARE(app.progressText(), "0:01");
+        QTRY_COMPARE_WITH_TIMEOUT(app.progressSeconds(), 2, 1500);
+        QCOMPARE(player->property("Position").toLongLong(), 2'000'000);
+        metadata(app, "paus", {});
+        QTest::qWait(1100);
+        QCOMPARE(app.progressSeconds(), 2);
+        QCOMPARE(player->property("PlaybackStatus").toString(), "Paused");
+        QVERIFY(seeks.isEmpty());
+
+        metadata(app, "prsm", {});
+        QTRY_COMPARE_WITH_TIMEOUT(app.progressSeconds(), 3, 1600);
+        QVERIFY(seeks.isEmpty());
+        // A new anchor within the same second still revises the next tick.
+        metadata(app, "prgr", "0/167580/176400");
+        QTRY_COMPARE_WITH_TIMEOUT(app.progressSeconds(), 4, 1400);
+        QCOMPARE(app.lengthText(), "0:04");
+        QVERIFY(seeks.isEmpty());
+
+        metadata(app, "prgr", "0/44100/176400");
+        QCOMPARE(app.progressSeconds(), 1);
+        QCOMPARE(seeks.size(), 1);
+        metadata(app, "minm", "Replacement", "core");
+        QTest::qWait(1100);
+        QCOMPARE(app.progressSeconds(), 0);
+        QCOMPARE(app.lengthSeconds(), 0);
         QCOMPARE(seeks.size(), 1);
     }
 
