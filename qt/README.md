@@ -35,6 +35,23 @@ Qt settings file or application logs.
 - AppImage-safe UxPlay environment handling.
 - Freedesktop application metadata and icon installation.
 
+## Tests
+
+Enable the desktop suite in a separate build directory.
+
+```sh
+cmake -S qt -B qt/build-tests -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build qt/build-tests
+ctest --test-dir qt/build-tests --output-on-failure
+```
+
+The C++ tests require Qt Test. To run the player layout tests, install
+`qmltestrunner` and the QtTest QML module alongside the application's QML
+modules. On Linux, CTest also runs the receiver scripts when Bash,
+`dbus-run-session`, `busctl` and `stdbuf` are available. These scripts use
+temporary settings, simulated receivers and private D-Bus sessions.
+No AirPlay device or graphical session is needed.
+
 ## Packages
 
 The release workflow produces four Linux formats for version
