@@ -92,7 +92,7 @@ private:
     void parseReceiverLine(const QString &line);
     void setCurrentDeviceId(const QString &id);
     void updateDevice(const QString &id, const QString &name);
-    void loadAlbumArt();
+    void loadAlbumArt(QByteArray data = {});
     void uploadAlbumArt(const QByteArray &data);
     QString appSecret() const;
     struct PlaybackRequest {
