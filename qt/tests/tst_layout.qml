@@ -33,6 +33,24 @@ TestCase {
         player.devicePanelOpen = false
     }
 
+    function test_literalMetadata() {
+        const title = findChild(player, "trackTitle")
+        appController.title = "X"
+        tryVerify(() => title.contentWidth > 0)
+        const plainWidth = title.contentWidth
+        appController.title = "<b>X</b>"
+        compare(title.text, appController.title)
+        verify(title.contentWidth > plainWidth, "The title should display the tag characters")
+
+        player.devicePanelOpen = true
+        appController.devices = [{ name: "<i>Phone</i>", deviceId: "test", connected: true }]
+        const panel = findChild(player, "devicePanel")
+        tryVerify(() => findChild(panel, "senderName") !== null)
+        const sender = findChild(panel, "senderName")
+        compare(sender.text, appController.devices[0].name)
+        compare(sender.textFormat, Text.PlainText)
+    }
+
     function test_panel_data() {
         return [
             { tag: "idle", width: 680, height: 480, playing: false, devices: 0 },
