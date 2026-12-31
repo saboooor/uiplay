@@ -269,6 +269,8 @@ ApplicationWindow {
                         Layout.fillWidth: true
                     }
                     ProgressBar {
+                        objectName: "trackProgress"
+                        visible: appController.lengthSeconds > 0
                         from: 0
                         to: Math.max(1, appController.lengthSeconds)
                         value: appController.progressSeconds
@@ -279,7 +281,17 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Label { text: appController.progressText; opacity: 0.65 }
                         Item { Layout.fillWidth: true }
-                        Label { text: appController.lengthText; opacity: 0.65 }
+                        ToolButton {
+                            objectName: "trackDuration"
+                            checkable: true
+                            enabled: appController.lengthSeconds > 0
+                            text: !enabled ? qsTr("Duration unknown")
+                                  : checked ? qsTr("−%1").arg(appController.remainingText)
+                                            : appController.lengthText
+                            ToolTip.text: checked ? qsTr("Show total duration") : qsTr("Show time remaining")
+                            ToolTip.visible: enabled && hovered
+                            Accessible.description: enabled ? ToolTip.text : ""
+                        }
                     }
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
