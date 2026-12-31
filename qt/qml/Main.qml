@@ -84,8 +84,8 @@ ApplicationWindow {
                     anchors.fill: parent
                     source: appController.albumArt
                     fillMode: Image.PreserveAspectCrop
-                    sourceSize.width: 640
-                    sourceSize.height: 640
+                    sourceSize: appController.coverSize
+                    asynchronous: true
                     visible: false
                 }
 
@@ -233,7 +233,9 @@ ApplicationWindow {
                     Image {
                         id: coverSource
                         anchors.fill: parent
-                        source: appController.albumArt
+                        source: trackLayout.visible ? appController.albumArt : ""
+                        // Share one cached image with the backdrop across window resizes.
+                        sourceSize: appController.coverSize
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
                         cache: true

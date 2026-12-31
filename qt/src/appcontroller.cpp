@@ -7,6 +7,7 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QHash>
@@ -16,6 +17,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QImage>
+#include <QImageReader>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QNetworkProxy>
@@ -555,6 +557,14 @@ void AppController::loadAlbumArt()
     }
     m_lastArtHash = hash;
     m_remoteAlbumArt.clear();
+    // Use the header to avoid enlarging thumbnails or decoding oversized covers
+    // at full resolution for display. Keep the original file for sharing.
+    QBuffer header;
+    header.setData(data);
+    header.open(QIODevice::ReadOnly);
+    m_coverSize = QImageReader(&header).size();
+    if (m_coverSize.width() > 1024 || m_coverSize.height() > 1024)
+        m_coverSize.scale(1024, 1024, Qt::KeepAspectRatio);
     m_albumArt = QUrl::fromLocalFile(path).toString() + QStringLiteral("?v=%1").arg(++m_artRevision);
     emit nowPlayingChanged();
     uploadAlbumArt(data);
