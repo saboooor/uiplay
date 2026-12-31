@@ -20,9 +20,8 @@ export default component$(() => {
       innerProps={
         {
           'data-tauri-drag-region': true,
-          style: {
-            '--lum-depth': '1',
-          },
+          // Raise the buttons but keep the bar itself flat.
+          class: '*:[--lum-depth:1]',
         } as Record<string, unknown>
       }
       colorClass="lum-grad-bg-gray-800/20"
