@@ -491,6 +491,39 @@ ApplicationWindow {
         }
     }
 
+    ToolButton {
+        id: sleepButton
+        objectName: "sleepButton"
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.margins: 8
+        visible: mainPage.visible && appController.running
+        readonly property bool armed: appController.sleepUntil !== ""
+        text: armed ? qsTr("Stop at %1").arg(appController.sleepUntil) : qsTr("Sleep timer")
+        icon.name: "alarm"
+        ToolTip.text: qsTr("Schedule or cancel a receiver stop")
+        ToolTip.visible: hovered && !sleepMenu.visible
+        onClicked: sleepMenu.open()
+        onVisibleChanged: if (!visible) sleepMenu.close()
+
+        Menu {
+            id: sleepMenu
+            objectName: "sleepMenu"
+            y: sleepButton.height
+            MenuItem { text: qsTr("15 minutes"); onTriggered: appController.setSleepTimer(15) }
+            MenuItem { text: qsTr("30 minutes"); onTriggered: appController.setSleepTimer(30) }
+            MenuItem { text: qsTr("45 minutes"); onTriggered: appController.setSleepTimer(45) }
+            MenuItem { text: qsTr("60 minutes"); onTriggered: appController.setSleepTimer(60) }
+            MenuItem { text: qsTr("90 minutes"); onTriggered: appController.setSleepTimer(90) }
+            MenuSeparator {}
+            MenuItem {
+                text: qsTr("Cancel sleep timer")
+                enabled: sleepButton.armed
+                onTriggered: appController.setSleepTimer(0)
+            }
+        }
+    }
+
     Dialog {
         id: settingsDialog
         title: qsTr("Settings")

@@ -12,6 +12,8 @@ TestCase {
         property var devices: []
         readonly property string artist: "Artist"
         readonly property string album: "Album"
+        property string sleepUntil: ""
+        function setSleepTimer(minutes) { sleepUntil = minutes ? String(minutes) : "" }
         readonly property string genre: ""
         readonly property string albumArt: ""
         readonly property bool playing: true
@@ -31,6 +33,25 @@ TestCase {
 
     function cleanup() {
         player.devicePanelOpen = false
+    }
+    function test_sleepTimer() {
+        const button = findChild(player, "sleepButton")
+        const menu = findChild(player, "sleepMenu")
+        verify(waitForPolish(player))
+        mouseClick(button)
+        tryCompare(menu, "opened", true)
+        const cancel = menu.itemAt(menu.count - 1)
+        verify(!cancel.enabled)
+        mouseClick(menu.itemAt(0))
+        tryCompare(menu, "visible", false)
+        compare(appController.sleepUntil, "15")
+        verify(button.text.includes("15"))
+        mouseClick(button)
+        tryCompare(menu, "opened", true)
+        verify(cancel.enabled)
+        mouseClick(cancel)
+        tryCompare(menu, "visible", false)
+        compare(appController.sleepUntil, "")
     }
 
     function test_panel_data() {
