@@ -2,6 +2,9 @@
 
 Native Qt 6 / Qt Quick desktop application for UiPlay.
 
+Choose **Full screen** in the devices panel or press F11 to fill the display.
+Press Escape or F11 to return to the previous window layout.
+
 ## Build
 
 ```sh

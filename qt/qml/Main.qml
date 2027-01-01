@@ -16,6 +16,28 @@ ApplicationWindow {
         appController.visualizerLevels[0] || 0,
         appController.visualizerLevels[1] || 0,
         appController.visualizerLevels[2] || 0)
+
+    readonly property bool fullScreen: visibility === Window.FullScreen
+    property bool restoreMaximized: false
+
+    function toggleFullScreen() {
+        devicePanelOpen = false
+        mainPage.forceActiveFocus()
+        if (fullScreen) {
+            visibility = restoreMaximized ? Window.Maximized : Window.Windowed
+        } else {
+            restoreMaximized = visibility === Window.Maximized
+            showFullScreen()
+        }
+    }
+
+    Shortcut {
+        sequences: root.fullScreen ? ["F11", "Esc"] : ["F11"]
+        enabled: mainPage.visible && !settingsDialog.visible && !terminalDialog.visible
+        autoRepeat: false
+        onActivated: root.toggleFullScreen()
+    }
+
     property bool devicePanelOpen: false
     onDevicePanelOpenChanged: Qt.callLater(mainPage.revealPanel)
     palette.highlight: appController.accentColor
@@ -398,6 +420,14 @@ ApplicationWindow {
                                   : qsTr("%1 known").arg(appController.devices.length)
                             opacity: 0.55
                             font.pixelSize: 12
+                        }
+                        ToolButton {
+                            objectName: "toggleFullScreen"
+                            text: root.fullScreen ? qsTr("Exit full screen") : qsTr("Full screen")
+                            icon.name: root.fullScreen ? "view-restore" : "view-fullscreen"
+                            onClicked: root.toggleFullScreen()
+                            ToolTip.text: qsTr("%1 (F11)").arg(text)
+                            ToolTip.visible: hovered
                         }
                         ToolButton {
                             icon.name: "go-up"
