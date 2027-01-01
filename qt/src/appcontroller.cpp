@@ -1170,6 +1170,11 @@ void AppController::uploadAlbumArt(const QByteArray &data)
     if (!m_options.artworkUploads || m_currentDeviceId.isEmpty())
         return;
 
+    sendAlbumArt(data, true);
+}
+
+void AppController::sendAlbumArt(const QByteArray &data, bool allowRefresh)
+{
     // The CDN stores one file per device. Serialize writes to that file and
     // retain only the newest cover while authentication or an upload runs.
     m_pendingArt = data;
@@ -1199,15 +1204,17 @@ void AppController::uploadAlbumArt(const QByteArray &data)
 
     QNetworkReply *reply = m_artNetwork->post(request, authenticate ? QByteArray{} : data);
     m_artReply = reply;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, authenticate, hash = m_lastArtHash] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, authenticate, allowRefresh, hash = m_lastArtHash] {
         reply->deleteLater();
         if (reply != m_artReply)
             return;
         m_artReply = nullptr;
         const QByteArray latest = std::exchange(m_pendingArt, {});
-        if (reply->error() == QNetworkReply::AuthenticationRequiredError)
+        const bool unauthorized = reply->error() == QNetworkReply::AuthenticationRequiredError;
+        if (unauthorized)
             m_authToken.clear();
-        if (!authenticate && hash != m_lastArtHash) {
+        // Refresh a rejected cached token once. A newer cover always takes priority.
+        if (!authenticate && (hash != m_lastArtHash || (unauthorized && allowRefresh))) {
             uploadAlbumArt(latest);
             return;
         }
@@ -1221,7 +1228,7 @@ void AppController::uploadAlbumArt(const QByteArray &data)
             appendLog(QStringLiteral("Empty response from album-art service."));
         } else if (authenticate) {
             m_authToken = result;
-            uploadAlbumArt(latest);
+            sendAlbumArt(latest, false);
         } else {
             m_remoteAlbumArt = result;
             appendLog(QStringLiteral("Uploaded album art to CDN."));
