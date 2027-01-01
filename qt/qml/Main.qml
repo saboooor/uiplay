@@ -5,6 +5,7 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: root
+    property QtObject tray: null
     width: 900
     height: 650
     minimumWidth: 680
@@ -521,6 +522,12 @@ ApplicationWindow {
                             onClicked: settingsDialog.open()
                             ToolTip.text: text
                             ToolTip.visible: hovered
+                        }
+                        ToolButton {
+                            objectName: "hideToTray"
+                            text: qsTr("Hide to tray")
+                            visible: root.tray !== null && root.tray.available
+                            onClicked: root.tray.hidePlayer()
                         }
                     }
                 }

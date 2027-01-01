@@ -16,6 +16,8 @@ add_library(uiplay-backend STATIC
     src/appcontroller.h
     src/metadatareader.cpp
     src/metadatareader.h
+    src/playertray.cpp
+    src/playertray.h
     src/mprisservice.cpp
     src/mprisservice.h
     src/discordrpc.cpp

@@ -104,6 +104,10 @@ software catalog metadata with `desktop-file-validate` and
 - Discord Rich Presence with track timestamps and remote artwork.
 - Authenticated album-art upload for Discord and MPRIS consumers.
 - DACP controls for Shairport Sync and UxPlay, with Shairport D-Bus fallback.
+- On supported desktops, open the devices panel and choose **Hide to tray**
+  to keep receiving in the background. Click the tray icon to restore the
+  window or use its menu for playback controls and **Quit UiPlay**.
+  Closing the player window still exits the app.
 - AppImage-safe UxPlay environment handling.
 - Freedesktop application metadata and icon installation.
 
