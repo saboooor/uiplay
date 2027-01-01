@@ -157,6 +157,13 @@ MprisService::MprisService(AppController *controller, QObject *parent)
             });
 }
 
+void MprisService::raiseExistingPlayer()
+{
+    const auto message = QDBusMessage::createMethodCall(QString::fromLatin1(serviceName),
+        QString::fromLatin1(objectPath), QStringLiteral("org.mpris.MediaPlayer2"), QStringLiteral("Raise"));
+    QDBusConnection::sessionBus().call(message, QDBus::Block, 1000);
+}
+
 void MprisService::notifyProperties()
 {
     const QVariantMap current = m_player->properties();

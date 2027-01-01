@@ -42,6 +42,14 @@ expect_property() {
     return 1
 }
 expect_property PlaybackStatus 's "Playing"'
+# A second launch must leave the original receiver and its live credentials alone.
+receiver=$(cat "$work/pid")
+echo 'active-remote=original' > "$work/uiplay/uxplay.dacp"
+timeout 5s env -u FLATPAK_ID -u KDE_FULL_SESSION PATH="$work/bin" HOME="$work" \
+    XDG_CURRENT_DESKTOP= XDG_CONFIG_HOME="$work" XDG_RUNTIME_DIR="$work" \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$1"
+[[ "$(cat "$work/pid")" == "$receiver" ]]
+[[ "$(cat "$work/uiplay/uxplay.dacp")" == 'active-remote=original' ]]
 expect_property Position 'x 27000000'
 credentials=$(cat "$work/credentials-path")
 test -s "$credentials"

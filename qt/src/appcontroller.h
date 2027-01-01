@@ -48,6 +48,7 @@ public:
     explicit AppController(QObject *parent = nullptr, QNetworkAccessManager *artNetwork = nullptr);
     ~AppController() override;
 
+    static QString configDirectory();
     QString receiverName() const { return m_receiverName; }
     QString provider() const { return m_provider; }
     bool visualizerEnabled() const { return m_options.visualizer; }

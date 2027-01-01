@@ -216,10 +216,14 @@ QString AppController::commitSettings(const QString &name, const QString &provid
     return {};
 }
 
+QString AppController::configDirectory()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/uiplay");
+}
+
 QString AppController::configPath(const QString &file) const
 {
-    const QString directory = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
-                              + QStringLiteral("/uiplay");
+    const QString directory = configDirectory();
     return file.isEmpty() ? directory : directory + QLatin1Char('/') + file;
 }
 
