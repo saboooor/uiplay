@@ -193,6 +193,10 @@ TestCase {
             name: "Test device", deviceId: String(i), connected: false
         }))
         tryCompare(viewport, "height", data.height - 64)
+        const fallback = findChild(player, "coverFallback")
+        tryCompare(fallback, "active", data.playing)
+        if (data.playing)
+            tryVerify(() => fallback.item && fallback.width > 0 && fallback.width === fallback.height)
         tryCompare(viewport, "contentHeight", viewport.height)
         player.devicePanelOpen = true
         tryVerify(() => panel.height > 50 + data.devices * 40)
