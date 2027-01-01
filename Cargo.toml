@@ -1,0 +1,14 @@
+[workspace]
+members = ["core"]
+resolver = "2"
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+rust-version = "1.94"
+
+[profile.release]
+strip = "debuginfo"
+
+[profile.dev]
+debug = 0

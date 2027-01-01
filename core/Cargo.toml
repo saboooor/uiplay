@@ -1,0 +1,33 @@
+[package]
+name = "uiplay-core"
+description = "Shared audio receiver and playback state for UiPlay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "uiplay_core"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen-cli"]
+
+[features]
+bindgen-cli = ["uniffi/cli"]
+
+[dependencies]
+hex = "0.4"
+imagesize = { version = "0.15", default-features = false, features = [
+  "png",
+  "jpeg",
+] }
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+shairplay = { version = "0.13", default-features = false }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
+uniffi = "0.33"

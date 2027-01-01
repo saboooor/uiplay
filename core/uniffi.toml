@@ -1,0 +1,6 @@
+[bindings.kotlin]
+package_name = "ca.saboor.uiplay.bindings"
+cdylib_name = "uiplay_core"
+android = true
+android_cleaner = true
+generate_immutable_records = true
