@@ -45,6 +45,57 @@ TestCase {
     }
 
     Main { id: player }
+    function test_miniPlayer() {
+        player.requestActivate()
+        tryCompare(player, "active", true)
+        const controls = findChild(player, "playbackButtons")
+        const full = controls.parent
+        player.width = 730
+        player.height = 530
+        appController.title = "Long title " + "x".repeat(200)
+        verify(waitForPolish(player))
+        mouseClick(findChild(player, "showMiniPlayer"))
+        tryCompare(player, "compact", true)
+        tryVerify(() => player.width < 680 && player.height < 220)
+        verify(waitForPolish(player))
+        const title = findChild(player, "miniTitle")
+        compare(title.textFormat, Text.PlainText)
+        verify(title.truncated)
+        verify(controls.visible && controls.parent !== full)
+        const expand = findChild(player, "expandPlayer")
+        verify(controls.mapToItem(expand, controls.width, 0).x <= 0)
+        appController.title = ""
+        tryCompare(controls, "visible", false)
+        compare(title.text, appController.receiverName)
+        keyClick(Qt.Key_Space)
+        compare(player.compact, true)
+        verify(waitForPolish(player))
+        mouseClick(expand)
+        tryCompare(player, "compact", false)
+        tryCompare(player, "width", 730)
+        tryCompare(player, "height", 530)
+        compare(controls.parent, full)
+        keyClick(Qt.Key_Space)
+        compare(player.compact, false)
+    }
+
+    function test_miniPlayerRestoresWindow() {
+        for (const state of [Window.Maximized, Window.FullScreen]) {
+            player.width = 710
+            player.height = 514
+            player.visibility = state
+            tryCompare(player, "visibility", state)
+            player.toggleMiniPlayer()
+            tryCompare(player, "compact", true)
+            tryVerify(() => player.width < 680 && player.height < 220)
+            player.toggleMiniPlayer()
+            tryCompare(player, "visibility", state)
+            player.showNormal()
+            tryCompare(player, "visibility", Window.Windowed)
+            tryCompare(player, "width", 710)
+            tryCompare(player, "height", 514)
+        }
+    }
 
     function cleanup() {
         player.devicePanelOpen = false

@@ -11,6 +11,11 @@ cmake --build qt/build
 ```
 
 The application expects either `shairport-sync` or `uxplay` to be installed.
+
+Choose **Mini player** or press Ctrl+M to keep artwork, track details and
+playback controls in a small window. Choose **Expand** or press Ctrl+M again
+to return to the full player. Switching views keeps the receiver running.
+
 The live frequency visualizer uses `parec` from `pulseaudio-utils` to capture
 the default output monitor on PulseAudio or PipeWire's PulseAudio compatibility
 service. Capture runs only while a receiver is playing a track with a title.
