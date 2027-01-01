@@ -36,6 +36,7 @@ qt_add_qml_module(uiplay-qt
     VERSION 1.0
     QML_FILES qml/Main.qml
 )
+qt_target_qml_sources(uiplay-qt QML_FILES qml/RecentTracks.qml)
 
 qt_add_shaders(uiplay-qt uiplay-background-shaders
     PREFIX "/shaders"

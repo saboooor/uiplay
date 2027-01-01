@@ -498,6 +498,13 @@ ApplicationWindow {
                         }
                     }
 
+                    RecentTracks {
+                        Layout.fillWidth: true
+                        running: appController.running
+                        trackTitle: appController.title
+                        trackArtist: appController.artist
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
                         Label {

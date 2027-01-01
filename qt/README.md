@@ -20,6 +20,12 @@ from other applications. Samples are analyzed locally in memory. Without
 Shairport metadata, album art, receiver lifecycle, settings, device state, logs,
 and its D-Bus playback controls are handled by the C++ backend. Window borders,
 the title bar, and window controls are supplied by the native window manager.
+
+Open the devices panel and expand **Recent tracks** to copy a song title
+and artist. UiPlay keeps up to ten entries in memory for the current
+receiver session. **Clear history** empties this list. Stopping or restarting
+the receiver also clears it.
+
 On KDE Plasma, UiPlay selects KDE's Qt Quick Controls desktop style when it is
 installed; elsewhere it follows the active Qt platform style. Settings and the
 receiver terminal are native modal dialogs rather than application pages.
