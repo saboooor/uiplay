@@ -99,9 +99,12 @@ export default {
       }
       const storageKey = `artworks/${deviceId}/albumart.png`;
 
+      // Older clients label all covers as PNG, including UxPlay JPEGs.
+      const bytes = new Uint8Array(binaryData);
+      const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
       try {
         await env.BUCKET.put(storageKey, binaryData, {
-          httpMetadata: { contentType: 'image/png' },
+          httpMetadata: { contentType: jpeg ? 'image/jpeg' : 'image/png' },
         });
       } catch {
         return new Response('Artwork storage unavailable', {

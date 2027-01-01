@@ -31,9 +31,11 @@ export async function execute(
       );
     }
     const base64AlbumArt = btoa(binaryAlbumArt);
+    const jpeg =
+      albumArt[0] === 0xff && albumArt[1] === 0xd8 && albumArt[2] === 0xff;
 
     if (!UiPlayStore.NowPlaying) UiPlayStore.NowPlaying = {};
-    UiPlayStore.NowPlaying.AlbumArt = `data:image/png;base64,${base64AlbumArt}`;
+    UiPlayStore.NowPlaying.AlbumArt = `data:image/${jpeg ? 'jpeg' : 'png'};base64,${base64AlbumArt}`;
   } catch (error) {
     console.error('Failed to read album art:', error);
   }

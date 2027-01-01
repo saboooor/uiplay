@@ -1194,7 +1194,9 @@ void AppController::uploadAlbumArt(const QByteArray &data)
         request.setRawHeader("X-App-Secret", secret.toUtf8());
     } else {
         request.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + m_authToken.toUtf8());
-        request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("image/png"));
+        // UxPlay writes JPEG bytes even when the configured path ends in .png.
+        request.setHeader(QNetworkRequest::ContentTypeHeader, data.startsWith("\xff\xd8\xff")
+                              ? QStringLiteral("image/jpeg") : QStringLiteral("image/png"));
     }
 
     QNetworkReply *reply = m_artNetwork->post(request, authenticate ? QByteArray{} : data);
