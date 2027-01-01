@@ -37,6 +37,21 @@ qt_add_qml_module(uiplay-qt
     QML_FILES qml/Main.qml
 )
 
+qt_add_resources(uiplay-qt uiplay-control-icons
+    PREFIX "/icons"
+    BASE icons
+    FILES
+        icons/edit-delete.png
+        icons/go-down.png
+        icons/go-up.png
+        icons/media-playback-pause.png
+        icons/media-playback-start.png
+        icons/media-skip-backward.png
+        icons/media-skip-forward.png
+        icons/settings-configure.png
+        icons/utilities-terminal.png
+)
+
 qt_add_shaders(uiplay-qt uiplay-background-shaders
     PREFIX "/shaders"
     BASE shaders
