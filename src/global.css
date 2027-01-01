@@ -44,19 +44,6 @@
   --lum-depth: 1;
 }
 
-@keyframes spin-cc {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(-360deg);
-  }
-}
-@layer utilities {
-  .animate-spin-cc {
-    animation: spin-cc 40000ms linear infinite;
-  }
-}
 @media (prefers-color-scheme: light) {
   :root {
     --color-bg: var(--color-gray-200);
