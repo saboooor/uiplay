@@ -11,11 +11,6 @@ import {
 } from '@qwik.dev/core';
 import { listen } from '@tauri-apps/api/event';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { FitAddon } from '@xterm/addon-fit';
-import { SearchAddon } from '@xterm/addon-search';
-import { WebLinksAddon } from '@xterm/addon-web-links';
-import { Terminal } from '@xterm/xterm';
-import '@xterm/xterm/css/xterm.css';
 import Nav from '~/components/Nav';
 import { listenToUxPlayOutput } from '~/util/listen';
 import { UiPlayStoreType } from '~/util/types';
@@ -53,29 +48,30 @@ export default component$(() => {
         console.error('Failed to load settings', error)
       );
 
-    // get current css variable since xterm doesn't support variables directly
-    const fgColor =
-      getComputedStyle(document.documentElement)
-        .getPropertyValue('--color-lum-text')
-        .trim() || '#ffffff';
-    const term = new Terminal({
-      cursorBlink: true,
-      macOptionIsMeta: true,
-      scrollback: 1000,
-      theme: {
-        background: '#00000000',
-        foreground: fgColor,
-      },
-    });
-    const fitAddon = new FitAddon();
+    // Subscribe immediately so a slow terminal download cannot delay metadata.
+    let terminal:
+      | ReturnType<typeof import('~/util/terminal').openTerminal>
+      | undefined;
+    let pending: string[] | undefined = [];
+    const write = (line: string) => {
+      if (terminal) terminal.write(line);
+      else if (pending) {
+        pending.push(line);
+        if (pending.length > 1000) pending.shift();
+      }
+    };
+    void import('~/util/terminal')
+      .then(({ openTerminal }) => {
+        if (disposed) return;
+        terminal = openTerminal(container);
+        pending?.forEach(terminal.write);
+        pending = undefined;
+      })
+      .catch((error: unknown) => {
+        pending = undefined;
+        console.error('Failed to open terminal', error);
+      });
 
-    term.loadAddon(fitAddon);
-    term.loadAddon(new WebLinksAddon());
-    term.loadAddon(new SearchAddon());
-    term.open(container);
-
-    const resizeObserver = new ResizeObserver(() => fitAddon.fit());
-    resizeObserver.observe(container);
     const subscriptions = [
       ...metadataFields.map((eventName) =>
         listen<string>(eventName, (event) => {
@@ -85,12 +81,12 @@ export default component$(() => {
       ),
       listen<string>('uxplay-output', (event) => {
         if (disposed) return;
-        term.write(event.payload + '\r\n');
+        write(event.payload);
         listenToUxPlayOutput(event, UiPlayStore);
       }),
       listen<string>('app-output', (event) => {
         if (disposed) return;
-        term.write(event.payload + '\r\n');
+        write(event.payload);
       }),
     ].map((subscription) =>
       subscription.catch((error: unknown) => {
@@ -100,8 +96,7 @@ export default component$(() => {
 
     cleanup(() => {
       disposed = true;
-      resizeObserver.disconnect();
-      term.dispose();
+      terminal?.dispose();
       for (const subscription of subscriptions) {
         void subscription
           .then((unlisten) => unlisten?.())
