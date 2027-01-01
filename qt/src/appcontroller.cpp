@@ -225,14 +225,31 @@ QString AppController::configPath(const QString &file) const
 
 bool AppController::executableAvailable(const QString &name) const
 {
-    if (qEnvironmentVariableIsSet("FLATPAK_ID")) {
-        QProcess probe;
-        probe.start(QStringLiteral("flatpak-spawn"),
-                    {QStringLiteral("--host"), QStringLiteral("which"), name});
-        return probe.waitForFinished(3000) && probe.exitStatus() == QProcess::NormalExit
-               && probe.exitCode() == 0;
-    }
     return !QStandardPaths::findExecutable(name).isEmpty();
+}
+
+static QString hostReceiver(const QString &preferred)
+{
+    // One portal round trip. "which" can return a nonzero exit code when
+    // only one program is installed, but still prints the path it found.
+    QStringList arguments{QStringLiteral("--host"), QStringLiteral("which"),
+                          QStringLiteral("shairport-sync"), QStringLiteral("uxplay")};
+    if (preferred == QStringLiteral("uxplay"))
+        arguments.swapItemsAt(2, 3);
+    QProcess probe;
+    probe.start(QStringLiteral("flatpak-spawn"), arguments);
+    if (!probe.waitForFinished(3000) || probe.exitStatus() != QProcess::NormalExit)
+        return {};
+    for (const auto &line : probe.readAllStandardOutput().split('\n')) {
+        const QFileInfo path(QFile::decodeName(line));
+        if (!path.isAbsolute())
+            continue;
+        if (path.fileName() == QStringLiteral("shairport-sync"))
+            return QStringLiteral("shairport");
+        if (path.fileName() == QStringLiteral("uxplay"))
+            return QStringLiteral("uxplay");
+    }
+    return {};
 }
 
 void AppController::startReceiver()
@@ -241,9 +258,12 @@ void AppController::startReceiver()
         return;
 
     QString selected = m_provider;
-    if (selected == QStringLiteral("shairport") && !executableAvailable(QStringLiteral("shairport-sync")))
+    const bool flatpak = qEnvironmentVariableIsSet("FLATPAK_ID");
+    if (flatpak)
+        selected = hostReceiver(m_provider);
+    else if (selected == QStringLiteral("shairport") && !executableAvailable(QStringLiteral("shairport-sync")))
         selected = executableAvailable(QStringLiteral("uxplay")) ? QStringLiteral("uxplay") : QString();
-    if (selected == QStringLiteral("uxplay") && !executableAvailable(QStringLiteral("uxplay")))
+    else if (selected == QStringLiteral("uxplay") && !executableAvailable(QStringLiteral("uxplay")))
         selected = executableAvailable(QStringLiteral("shairport-sync")) ? QStringLiteral("shairport") : QString();
     if (selected.isEmpty()) {
         appendLog(QStringLiteral("Neither Shairport Sync nor UxPlay is installed."));
@@ -299,7 +319,7 @@ void AppController::startReceiver()
         sanitizeAppImageEnvironment();
     }
 
-    if (qEnvironmentVariableIsSet("FLATPAK_ID")) {
+    if (flatpak) {
         QStringList hostArguments{QStringLiteral("--host"), QStringLiteral("--watch-bus"),
                                   m_receiver.program()};
         hostArguments.append(m_receiver.arguments());
